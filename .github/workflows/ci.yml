@@ -42,7 +42,7 @@ jobs:
           node build/collabtest.js
 
   # 真实 Electron 全链：下载与 package.json 固定版本一致的 Electron 运行时，
-  # 以及随包内置的 OpenCode 二进制（公开 npm registry），然后跑完整 npm test（1132 项）。
+  # 以及随包内置的 OpenCode 二进制（公开 npm registry），然后跑完整 npm test（13 套、1138 项）。
   electron-macos:
     name: Full suite on macOS (Electron + mocked model/Hindsight)
     runs-on: macos-latest

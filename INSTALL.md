@@ -199,7 +199,7 @@ codesign -v --deep --strict /Applications/BiTeam.app && echo 完整
 | `REVIEW.md` | 这一版的代码审查报告：改了什么、为什么改、哪些没验证 |
 | `SHA256SUMS-downloads.txt` | 单独下载的各个包的校验和；本合并包自身的 SHA256 见发布目录的 `SHA256SUMS.txt` |
 
-发布目录里另有 `BiTeam-2.11.0-src.zip`（已打入本合并包）与 `BiTeam-2.11.0-github.zip`：前者是纯源码包，后者是带 `.github/workflows`（CI + Release）和 `scripts/deploy-github.sh` / `.ps1` 的 GitHub 一键部署仓库包。解压 `github.zip` 后执行 `sh scripts/deploy-github.sh --release`（Windows 用 `deploy-github.ps1 -Release`）即可推送仓库并触发三平台成品自动构建；**工作流本身没有在 GitHub 上实跑过**，细节见 `GITHUB-DEPLOY.md`。
+发布目录里另有 `BiTeam-2.11.0-src.zip`（已打入本合并包）与 `BiTeam-2.11.0-github.zip`：前者是纯源码包，后者是带 `.github/workflows`（CI + Release）和 `scripts/deploy-github.sh` / `.ps1` 的 GitHub 一键部署仓库包。解压 `github.zip` 后执行 `sh scripts/deploy-github.sh --release`（Windows 用 `deploy-github.ps1 -Release`）即可推送仓库并触发三平台成品自动构建；**这两个工作流已在 GitHub 上实跑过**（[CI run 51914748282](https://github.com/yaxwell/BiTeam/actions/runs/51914748282) 全绿 1138/1138，[Release run 51914826797](https://github.com/yaxwell/BiTeam/actions/runs/51914826797) 成功发布 `v2.11.0` 的 9 个资产），细节见 `GITHUB-DEPLOY.md`。
 
 关于「哪些没验证」，`REVIEW.md` 的第八节写得很直白，建议看一眼：Windows 版是按 Windows 语义写的，但打包这台机器是 macOS，**没有在真实 Windows 上运行过**；模型 API 里 OpenAI 兼容协议已在真实端点、真实账号上跑通全链路（59/59，见 `REVIEW.md`），Anthropic 与 Gemini 原生协议仍只用本机模拟服务验证过——本机没有这两个平台可用的真实账号。macOS 两个版本都实机跑过自检。
 

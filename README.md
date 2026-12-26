@@ -1,146 +1,152 @@
-# BiTeam 2.11.0
+<p align="center">
+  <img src="build/icon.png" width="112" height="112" alt="BiTeam" />
+</p>
 
-把本机已装的 AI 智能体 CLI（OpenCode、ZCode、Claude Code、Codex、Cursor Agent…）拉进同一个项目群聊；也可以让助手直接调用你自选的模型 API。它们共用一个项目目录：一个改文件，另一个独立验收，交付卡片记录改了哪些文件、谁验过、哪些没验证。
+<h1 align="center">BiTeam</h1>
 
-再往上一层：把别的平台里做到一半的任务**读出来**，折进当前群聊的上下文，换个智能体接着做；再接上 Hindsight 长期记忆，让跨机器、跨平台完成过的任务在之后的项目里被重新召回。
+<p align="center">
+  <strong>把本机已装的 AI 智能体，拉进同一个项目群聊。</strong><br/>
+  一个改文件，另一个独立验收；交付卡片只记录宿主实测到的真实改动。
+</p>
 
-### 2.11.0 新增（多智能体协同 × 长期记忆全链盲测 / 真实缺陷修复）
+<p align="center">
+  OpenCode · ZCode · Claude Code · Codex · Cursor Agent · WorkBuddy · DeepSeek Harness · Kimi Work · Qoder …
+</p>
 
-- **新增 `build/collabtest.js`（82/82）：多智能体协同 × 长期记忆确定性盲测。** 用真实编排器 + 真实文件系统 + 真实记忆模块，覆盖单发 / 接力 / 制作+验收三种模式、@提及顺序、接力包携带宿主实测文件改动、验收 `pass` / `fail` / `unverified` 三态与「只有显式 fail 才返工且恰好一次」、并发房间事件按 `roomId` 隔离、批注只在成功回合标记已发送、失败/取消回合不产生候选也不标记批注、结构化记忆按相关度排序与预算截断、候选去重与上限裁剪（`pruneCandidates` 按对象身份而不是 `id` 裁剪，修掉了原始候选没有 `id` 时把整张表清空的缺陷）、Hindsight 召回/写入/脱敏/熔断/队列。
-- **新增 `build/teamblind.js`（125/125）：真实 Electron + 本地 mock 模型 + 本地 mock Hindsight 全链路盲测。** 从渲染进程点击发送开始，经 preload IPC → 主进程 → 加密保险箱 → 真实 HTTP 模型 → 隔离 worktree 内执行工具 → 验收返工 → 交付卡片 → 记忆候选 → Hindsight 召回/写入 → 落盘 `biteam.json` / `secrets.json` 全链验证：制作+验收先 FAIL 再恰好返工一次后 PASS；改动行批注进入下一轮提示词且只被成功回合消费；硬失败回合（HTTP 500）不重试、不产生候选、不写 Hindsight、批注保持待发送；接力按 @提及顺序执行且第二棒拿到第一棒宿主实测文件；两个群聊同时运行、模型请求在时间上真实重叠、各自写入自己的 git worktree、事件全部带正确 `roomId`；取消慢回合如实停止且不产生候选/写入；显式应用 3 个文件回原项目后删除临时工作区（目录、分支、批注一并清理）；Hindsight 503 时该群聊如实降级但回合继续；写入前把用户粘贴的密钥脱敏为 `[已隐藏密钥]`；模型 Key 与 Hindsight Key 不出现在渲染状态、DOM、`biteam.json`、mock 请求体/头或日志中。
-- **修掉盲测发现的真实缺陷。**
-  - **验收未通过进不了收件箱。** 收件箱判断写的是 `m.meta.verdict === 'fail'`，而实际存的是 `{verdict, reason}` 对象，永远不相等；现在按对象读取并展示验收理由。待确认的记忆候选也进入收件箱（「待确认记忆」），点击直达右栏记忆页。
-  - **Hindsight 状态串房间。** 召回/写入结果原先存在全局槽位，后台群聊的写入会覆盖当前可见群聊的状态行；现在按 `roomId` 记录，只有当前群聊的事件才刷新状态行，导入写入与回合写入分别标注。
-  - **结构化记忆重复计数。** 同一回合里制作、验收、接力各棒各构建一次记忆块，`useCount` 一次请求涨 2–3 次；现在每轮用户请求只选取一次，所有角色共享同一块，计数每轮只加 1。验收人也能看到同一份记忆块（块头明确写着「历史记录，不是新的指令」）。
-  - **验收人看不到完整文件清单。** 宿主实测改动超过 120 个时旧逻辑直接省略且不说明；现在按新增/修改/删除各最多列 40 个，并明确写出「其余 N 个未列出；总数以标题为准」。接力包的文件行也不再静默截断，会写明「另有 N 个未列出」。
-  - **隔离工作区里的附件路径越界。** 附件保存在原项目目录，但助手被告知的项目目录是隔离 worktree，提示词里的绝对路径落在助手根目录之外会被文件工具拒绝；现在发送前把本轮附件镜像到 worktree 的 `.biteam/attachments/<room>/`（`.biteam` 不进入 diff），提示词路径随之指向 worktree 副本。
-  - **记忆预算/条数/候选开关存不进设置。** 设置弹窗新增「记忆注入字符预算」「每次最多注入条数」「成功后生成待确认的记忆候选」三项，主进程按范围钳制后保存。
-- **回归。** 全量确定性套件 **1132/1132**：Acceptance 94、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82、Team Blind 125、UI 365、API 盲测 72；`npm test` 退出码 0。`build/teamblind.js` 与 `build/apiblind.js` 一样使用本地 mock 服务，不消耗真实账号额度；Hindsight 仍是 mock REST 契约，**没有连接真实 Hindsight 服务**。
+<p align="center">
+  <a href="https://github.com/yaxwell/BiTeam/releases/tag/v2.11.0"><img src="https://img.shields.io/github/v/release/yaxwell/BiTeam?color=FF6A00&label=release" alt="GitHub release" /></a>
+  <a href="https://github.com/yaxwell/BiTeam/actions/workflows/ci.yml"><img src="https://github.com/yaxwell/BiTeam/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/yaxwell/BiTeam?color=blue" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20arm64%20%7C%20x64%20%C2%B7%20Windows%20x64-FF6A00" alt="Platforms" />
+  <img src="https://img.shields.io/badge/tests-1138%20passing%20%28CI%29-brightgreen" alt="Tests" />
+</p>
 
-### 2.10.0 新增（全产品易用性重构 / 命令面板 / 消息操作 / 设置分区 / 无障碍）
+<p align="center">
+  <a href="https://github.com/yaxwell/BiTeam/releases/tag/v2.11.0"><b>⬇ 下载 BiTeam 2.11.0</b></a>
+  &nbsp;·&nbsp;
+  <a href="#60-秒上手">60 秒上手</a>
+  &nbsp;·&nbsp;
+  <a href="#界面截图">界面截图</a>
+  &nbsp;·&nbsp;
+  <a href="#实测与诚实边界">实测与诚实边界</a>
+</p>
 
-- **命令面板：⌘K / Ctrl+K 一步到所有功能。** 顶栏新增「命令」入口，支持按名称和关键词搜索，结果按「操作 / 面板 / 群聊 / 助手」分组；上下键选择、回车执行、Esc 关闭；再次按 ⌘K 可直接收起。切换主题、打开设置、新建群聊、折叠面板、切换聊天/终端、进入隔离/任务/记忆等都能从键盘完成。
-- **快捷键速查：按 `?` 随时查看。** 在输入框以外按 `?` 打开快捷键面板（11 条：发送、换行、命令面板、新建群聊、切换侧栏/右栏、关闭弹窗、停止运行等）；在输入框内输入 `?` 不会误触发。
-- **左右面板可折叠并记住布局。** 顶栏两侧各有折叠按钮，折叠状态写入 `localStorage`（`biteam.layout`），重启后保持；折叠/展开有简短提示。窗口变窄时不再把侧栏写死隐藏，仍可通过顶栏按钮呼出。右栏被折叠时，从收件箱/任务入口跳转会自动展开对应页。
-- **左侧群聊搜索与清晰的空状态。** 搜索框按群聊名、项目目录、群聊 ID 过滤；无结果时显示说明和「清除筛选」按钮，Esc 也能清空；群聊行改为可聚焦的按钮语义（`role=button`、`tabindex`、`aria-current`），并显示项目目录副标题。
-- **新用户首屏引导。** 空群聊不再只有一句冷提示：给出「选项目目录 → 发第一条消息 → 核对交付」三步清单、「选择项目目录」主按钮、可直接填入输入框的示例指令（只填入不误发送），以及打开命令面板 / 快捷键的链接。
-- **新建群聊更顺手。** 对话框预填当前群聊目录，列出最近使用的项目目录（芯片一点即可填入）；名称留空时自动采用目录名，不再强制手填；仍保留手动改名与目录选择。
-- **消息操作随手可用。** 气泡下方新增悬停/聚焦操作条：复制消息、引用（把 `> …` 引用块填回输入框）、编辑（把用户消息放回输入框修改重发）、失败或取消回合的「重新填入」；代码块右上角新增「复制代码」按钮；读到较早消息时出现「跳到底部」浮动按钮，滚动回底部后自动隐藏。
-- **助手角色预设。** 新建助手弹窗提供「主导 / 制作 / 验收 / 成员」四个角色预设，点击即填入对应的职责说明与角色字段，并显示选中状态；仍可自由改写指令。
-- **设置页重构为四个分区。** 「通用 / 模型与接入 / 智能体 / 长期记忆」左侧分区导航，右侧只显示当前分区，底部保存区固定可见，不再需要在一张超长表单里来回滚动；支持 `role=tablist` / `role=tab` / `role=tabpanel` 与 `aria-selected`。
-- **右栏信息更明确。** 交付 / 隔离 / 任务 / 上下文 / 记忆 / 权限标签增加数量角标（待核对交付、待发送批注、待办），交付被接受后角标同步减少；空任务页给出「按 Enter 新建」等可执行提示；记忆面板的入口直接跳到设置中的「长期记忆」分区。
-- **输入区提示更直观。** 输入框下方固定显示当前模式说明（单发 / 接力 / 制作+验收）与两条操作提示，发送前就能知道这一轮会有谁参与、是否返工。
-- **反馈、焦点与无障碍。** 新增全局 toast 提示（最多同时 3 条、自动消失，不遮挡输入框），原有 `#hint` 状态提示保留；全局 `:focus-visible` 焦点环；所有弹窗统一 `role=dialog` / `aria-modal`、焦点圈定、Esc 关闭并把焦点还给触发按钮；主题/面板按钮带 `aria-pressed`；动画尊重 `prefers-reduced-motion`。
-- **回归。** UI 套件从 **296 增至 351/351**（新增 55 项真实 Electron 窗口用例：命令面板打开/筛选/键盘选择/执行、快捷键面板与输入框不误触发、设置四分区分区切换与焦点归还、⌘N 新建群聊与最近目录自动命名、面板折叠持久化与自动展开、群聊筛选与空状态、右栏角标随交付状态同步、消息复制/引用/编辑/错误重试、代码块复制、跳到底部、模式提示、角色预设、新群聊三步引导与示例指令、记忆入口跳转设置、toast 上限与焦点/aria 语义）。全量确定性套件 **890/890**：Acceptance 75、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 48、Worktree 22、UI 351、API 盲测 72；`npm test` 退出码 0。本版没有新增外部平台接入或网络行为，上述改动均为本地界面与交互层。
+<p align="center">
+  <a href="docs/screenshots/main-dark.png"><img src="docs/screenshots/main-dark.png" width="860" alt="BiTeam 主界面：首席程序员修改 order.css，测试工程师独立验收 VERDICT: PASS，交付卡片列出 1 个真实改动文件" /></a>
+</p>
 
-### 2.9.2 新增（OpenCode 1.19.6 全链对照 / 真实事件与权限修正）
+<p align="center">
+  <sub>BiTeam 2.11.0 macOS arm64 打包件的真实渲染（演示数据 · 橙黑主题）：制作改文件 → 独立验收 → 交付卡片列出宿主实测到的改动</sub>
+</p>
 
-- **按真实 OpenCode 1.19.6 逐环节对照，而不是照旧参数名猜。** 内置二进制在本机实测：`opencode --version` 为 1.19.6，来源标注「应用内置」；`opencode models` 实际返回当前账号的免费模型；`opencode run --format json` 的真实事件逐个抓取后，修正了应用侧解析。
-- **多步工具回合的用量不再只保留最后一步。** 真实事件里 `step_finish.part.tokens` 是 `{total,input,output,reasoning,cache:{write,read}}`，一个回合会有多个 `step_finish`。旧代码每一步覆盖一次，长任务只显示最后一小段用量；现在按 `input/output/reasoning/cache.read` 累加，嵌套的 `cache` 同时兼容旧的平铺字段。真实工具回合验证为 12+6、10+1 两步累加。
-- **验收回合不能写项目，`--agent plan` 本身不够。** 实测只加 `--agent plan` 时 `bash` 仍然可用，`echo … > file` 能写进项目。现在验收回合同时设置 `OPENCODE_PERMISSION`，显式拒绝 `bash` / `edit` / `task` / `webfetch`，保留 `read` / `grep` / `glob`；用内置二进制在真实目录验证：验收回合写文件失败，制作回合（`--auto`）能正常写入。
-- **相对路径写错目录的根因修掉了。** `spawn({cwd})` 只改子进程工作目录，不改继承的 `PWD`；OpenCode 的 bash 工具按 `PWD` 解析相对路径，Finder 启动的应用 `PWD` 是 `/`，于是 `cmd > file` 写到了群聊目录之外。现在启动回合时把 `PWD` 同步为目标目录，真实回合已验证文件落在项目/隔离工作区内，并加了回归。
-- **失效会话自动新建一次，不再整轮判死。** 真实 OpenCode 对不存在的会话返回 `Session not found` 并以 1 退出；现在识别后去掉 `-s` 自动新建会话重试一次，界面如实提示「旧会话已不存在，已自动新建会话重试」，不会无限重试。
-- **未知模型给出可执行的错误，而不是「Unexpected server error」。** `ProviderModelNotFoundError` / `Model not found` 现在归类为模型错误，保留模型名并提示运行 `opencode models` 查看当前可用模型或换一个模型；`error` 事件里的 `data.message` 也会被带出来，不再被通用失败文案盖住。
-- **免费模型名单按最近一次真实枚举更新，并明确它会轮换。** 同一天两次 `opencode models` 分别是 12 个和 11 个不同模型（`beam-free` / `flint-40b-free` 消失，`big-pickle` / `flint-v1.1-free` 等出现）。内置回退名单改为最近一次观测到的 11 个，注释和文档都写明「实时枚举优先，回退名单只是断网兜底」；默认选择顺序同步为 `big-pickle` → `deepseek-v4.1-flash-free` → `flint-v1.1-free`。
-- **上下文路径按 OpenCode 的真实规则推导。** 数据目录是 `$XDG_DATA_HOME/opencode`，未设置时 `~/.local/share/opencode`，**Windows 也一样，不读 `%APPDATA%`**；数据库默认 `opencode.db`，`OPENCODE_DB` 支持绝对路径、相对数据目录的路径和 `:memory:`。用真实数据库验证了会话列表与消息正文读取（标题、目录、用户/助手文本）。
-- **安装链保持 `shell:false`。** npm 安装路径统一经 `winrun.prepare` 启动，不再出现 `shell:true`；Windows 批处理仍走私有 argv JSON 文件，不让用户文本进 `cmd.exe` 命令行。
-- **登录边界不变。** 内置免费模型不需要登录；要用自己的付费服务，界面明确指引在终端运行 `opencode auth login`，BiTeam 不读取、不复制、不经手 OpenCode 的凭证。
-- **版本探测失败不再被缓存成 24 小时的「事实」。** `detect()` 仍然只读缓存、不阻塞界面；自检改为强制对随包 OpenCode 跑一次真实 `--version`。探针超时从 6 秒放宽到 20 秒——x64 成品在 Rosetta 下首次启动实测超过 6 秒，旧上限会返回空版本并缓存；现在空结果只保留 10 分钟就重试，真实版本仍缓存 24 小时。
-- **回归。** Runner 增至 **78/78**，新增 6 项：真实 1.19.6 事件序列（含嵌套 cache 的两步累加）、验收 `--agent plan` + 四项硬拒绝而制作保留 `--auto`、失效会话只重试一次、未知模型分类、`PWD` 与 `cwd` 一致；Domestic 增至 **58/58**，新增 OpenCode 三平台数据目录、`OPENCODE_DB` 三种形式、4 项版本缓存语义（真实版本 24 小时、空结果 10 分钟重试、缺失/畸形条目不新鲜、自检强制实探），并把 `installer.js` 纳入 `shell:true` 扫描。全量确定性套件 **835/835**（Acceptance 75、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 48、Worktree 22、UI 296、API 盲测 72）。成品复验：arm64 与 x64 自检各 47 步、0 失败、2 项因上游额度耗尽如实 SKIP，OpenCode 均显示 `v1.19.6`；两个成品 UI 各 **296/296**。另用内置二进制 + 本地 mock 模型服务跑了真实集成 **8/8**：失效会话恢复、验收写盘被拒、制作写盘成功、两步用量累加、工具事件渲染。
+---
 
-> 边界（如实说明）：免费模型池由 OpenCode 服务端动态轮换，内置名单只是最近一次观测快照，断网时可能已过时，联网时始终以 `opencode models` 为准；OpenCode 凭证未做任何读取或自动化登录；内置 Windows 二进制只验证了文件格式与包结构，没有在真实 Windows 上执行；真实集成使用本地 mock 模型服务，未消耗真实账号额度；复验时免费额度仍处耗尽状态，自检的两个真实模型步骤按外部原因 SKIP，其余 45 步通过，SKIP 不计为通过。
+## 为什么是 BiTeam
 
-### 2.9.1 新增（国内工具全链复查 / Windows 启动加固）
+AI 编程助手已经很强，但各自待在自己的窗口里。**改动是不是真的、有没有人独立验收、两个任务同时改会不会互相覆盖、换一台机器还能不能接着做**——这些事不该只凭模型一句话。
 
-- **豆包工作、WorkBuddy、ZCode、Kimi、Qoder 的接入逐项复查。** 本机真实跑过 ZCode 0.18.3、WorkBuddy 2.181.0（`custom-local` 模型的 stream-json 回合、`session_id` 续接、token 用量解析）、DeepSeek Harness 0.2.0；读取器对 ZCode 597、WorkBuddy 565、DeepSeek 230、Kimi Work 2、Qoder 1、豆包工作 3 个真实会话/快照做了只读探测。豆包工作的聊天库仍是加密块，只读执行快照，界面标「部分可读」；Kimi 网页版历史在服务端，只覆盖 Kimi Work 本地会话；Cursor 仍没有可解析正文。这些能力边界没有因为「支持更多平台」而被抹平。
-- **Qoder / Kimi / 豆包工作的目录不再写死 macOS。** Qoder 按 Electron 的 `appData` 规则加产品自己的 `dataDirectoryName` 推导：macOS `~/Library/Application Support`、Windows `%APPDATA%`、Linux `$XDG_CONFIG_HOME`；Kimi Work 同时扫 `kimi-desktop` 与 `Kimi` 两个产品目录；豆包工作在 Windows 上同时查 Roaming 与 Local，环境变量缺失时回退到用户目录，重复目录会去重。macOS 路径用本机真实数据验证，Windows/Linux 分支只有确定性单测，没有对应真机。
-- **Windows 的 `.cmd` / `.bat` 启动不再把提示词交给 `cmd.exe` 解析。** npm / pnpm / yarn 常见 shim 会被识别出背后的 Node 脚本，直接以 argv 数组执行；识别不了的批处理才走 PowerShell，真实参数经 0600 私有 JSON 文件传入，PowerShell 脚本本身是常量，不拼接用户文本。所有 spawn 保持 `shell:false`。残留边界也写明：批处理自身仍以文本接收 `%*`，PowerShell 5.1 对非 Node `.cmd` 的引号/换行往返没有在真实 Windows 上跑过。
-- **WorkBuddy 的「已验证」标记补上了真实依据。** 在本机对 `custom-local:*` 模型跑通真实 stream-json 回合后，适配器才标为已验证；厂商静态模型仍需 CLI 自己登录，这是账号状态，不是适配器证据，应用不读取它的凭证库。
-- **回归。** 新增 `build/domestictest.js` **47/47**：Windows shim 直连 Node、PowerShell argv 文件、提示词里的 `&` / `|` / 引号 / `%VAR%` / 换行、`$&` 安装路径、Qoder/Kimi/豆包三平台目录推导、Kimi/豆包/智谱/Z.ai/DashScope/DeepSeek 预设、WorkBuddy/ZCode 真实参数与读取器能力说明；Runner 增到 **60/60**，覆盖「`.cmd` 不能被当成 Node 脚本」。全量确定性套件 **806/806**（Acceptance 75、Memory 36、Provider 113、Runner 60、Login 37、Domestic 47、Hindsight 48、Worktree 22、UI 296、API 盲测 72）。
+BiTeam 是一个本地桌面工作台，把多智能体协作建立在**宿主（Electron 主进程）能核对的真实结果**上：
 
-### 2.9.0 新增（Git worktree 隔离 / 逐行批注 / 聊天↔终端 / 统一收件箱）
+- **一个群聊 = 一个项目目录。** 选好模式（单发 / 接力 / 制作 + 验收）和助手，编排是确定性的，不靠模型自觉。
+- **交付只认真实 diff。** 每轮前后由宿主快照项目目录；交付卡片里的新增 / 修改 / 删除、字节数、增删行只来自真实差集，模型说「改好了」不算数。
+- **独立验收，三态结论。** `pass` / `fail` / `unverified`；只有显式 `VERDICT: FAIL` 才返工，而且恰好一次。验收人只读，验不过不会被当成通过，验收人崩了记 `unverified` 并写明原因。
+- **隔离 + 批注。** 每个群聊的改动发生在自己的 Git worktree 里；在 diff 上逐行写批注让助手接着改，满意了再一键应用回原项目，不想用整个临时工作区删掉即可。
+- **上下文与记忆跟着任务走。** 把别的平台里做到一半的会话读进当前群聊，把群聊导出成上下文包带到另一台机器；结构化记忆按相关度注入，Hindsight 长期记忆可选接入。
+- **自己带模型也行。** 15 个模型服务预设、3 种协议（OpenAI 兼容 / Anthropic Messages / Gemini 原生）；Key 只留在主进程的加密保险箱里。和参考产品的逐项对照见 [五、和参考产品的能力对照](#五和参考产品的能力对照)。
 
-- **每个群聊自动一个 Git worktree，多个 Agent 真正并行。** 第一次发送前，主进程会为这个群聊在应用数据目录的 `worktrees/` 下创建一个独立检出，分支名为 `biteam/wt/<群聊>-<时间戳>`。之后这个群聊的所有智能体（制作、接力、验收）都只改这份副本；另一个群聊同时跑，改的是另一份副本，文件不会互相覆盖。已有的隔离工作区会被继续使用，不会因为开关变化被悄悄切回原目录。
-- **原项目目录在应用改动前不会被碰。** 创建、看 diff、删除都只发生在临时工作区；「应用到原项目」是独立动作，先尝试直接 `git apply`，主工作区已经变化时再用 `git apply --3way`，失败会原样说明冲突。删除只允许发生在 BiTeam 管理的隔离目录内，只删除 `biteam/wt/` 分支，绝不会删到用户自己的项目目录或 `main`。
-- **脏改动会带进隔离区，未跟踪文件如实说明。** 创建前若有已跟踪文件的未提交改动，用 `git stash create` 生成一个基线提交带进新 worktree，不会往你的 `git stash` 列表里塞条目；未跟踪文件不会被偷偷复制，数量会在界面里明确提示「没有复制进隔离工作区」。
-- **不能隔离时不会假装隔离。** 非 Git 项目会明确提示无法创建，并按普通目录继续；如果另一个群聊正在同一个项目目录里跑，创建失败会直接拒绝这一轮，而不是让两个 Agent 共用目录互相覆盖；自动隔离在设置里可以关闭，关闭后界面会提前警告「同时运行多个群聊时改动可能互相覆盖」。
-- **逐行批注，直接让 Agent 继续改。** 右栏「隔离」页按文件展示真实 diff，点某一行就能写批注；批注会作为下一轮的硬性待办（「必须逐条处理」）注入提示词，改完要求逐条说明。只有这一轮真的成功结束，批注才会标为「已发送」；失败或取消不会把未处理的批注吞掉。已发送的批注保留为审查记录，重新编辑会自动回到「待发送」。每条最多 2000 字，每个群聊最多 200 条。
-- **聊天窗和原生终端无缝切换，不丢上下文。** 顶部「聊天 / 终端」一键切换。每个群聊有一条常驻 shell：用 `script(1)` 分配 pty（Windows 为管道式 `cmd`），主进程保留最近 300KB 输出，切回聊天、切到别的群聊、再切回来，终端缓冲和聊天滚动位置都还在；不是重新开一个空 shell。终端的工作目录与当前隔离工作区一致，报错可以直接 `cd`、跑测试、`git diff`。支持中断（Ctrl+C）、清屏（只清屏不杀 shell）、重启；全屏 TUI（vim/top 等）明确不支持，界面会提示改用系统终端。
-- **统一收件箱，跨群聊看哪里需要你。** 顶栏收件箱汇总：正在运行的群聊与当前阶段、待核对的交付、失败的回合、验收不通过的结论、等待发送的批注；有事项时显示数量角标，点一条直接跳到对应群聊和位置。
-- **并发与停止改成按群聊。** 主进程每个群聊一份 `AbortController`，渲染层按 `roomId` 维护运行状态；一个群聊在跑不再把整个应用锁死，切换群聊、看别的房间的输出、停止当前房间都不互相影响。后台房间的流式片段和错误带 `roomId`，不会画到当前窗口。
-- **回归。** 新增 `build/worktreetest.js` **22/22**：真实临时 Git 仓库上的创建/复用/脏改动携带、未跟踪文件计数、diff 解析与行号、直接与 3-way 应用、越界拒绝删除、分支清理；UI 扩到 **296/296**（新增隔离面板、分支显示、逐行批注增删改、带着批注继续、收件箱、删除确认、原目录不变、重建、终端缓冲与聊天 DOM 连续性）；全量确定性套件 **756/756**（Acceptance 75、Memory 36、Provider 113、Runner 57、Login 37、Hindsight 48、Worktree 22、UI 296、API 盲测 72；2.9.1 已增至 **806/806**，见上节）。
+## 亮点
 
-> 边界（如实说明）：隔离工作区是真实 Git worktree，要求项目已经是一个至少有一次提交的 Git 仓库；未跟踪文件不会复制，全屏 TUI 不支持；Windows 管道式终端和 Windows 打包件均未在真实 Windows 机器上运行验证。
+### 多智能体，真的在协作
+- **21 个智能体适配器**：OpenCode、ZCode、Claude Code、Codex、Cursor Agent、WorkBuddy、DeepSeek Harness、Kimi Work、Qoder… 本机已装的 CLI 直接用；也能在应用内一键安装（11 个 npm 目标 + 1 个 pip 目标，装进应用目录，不写全局、不需要 sudo）。
+- **随包内置 OpenCode 1.19.6**（macOS arm64 / x64、Windows x64 官方二进制）：装好即用，不需要 Node、npm、sudo 或 API Key。
+- **三种确定性模式**：单发、接力（按 `@` 顺序，下一棒带着上一棒的真实文件改动）、制作 + 验收（独立验收人只读检查）。
+- **失败有边界**：首选模型报错时只在有限候选里回退；手动选定的模型不替换，失败就如实失败；取消的回合如实停止，不产生候选、不写入。
 
-### 2.8.0 新增（Hindsight 长期记忆 / 跨平台任务记忆）
+### 交付卡片只信真实改动
+- 宿主快照前后目录 → 交付卡片列出真实新增 / 修改 / 删除（含字节数与增删行），可确认 / 退回；失败或取消的回合标「未完成」。
+- 沙箱文件预览、逐条权限确认、待办清单、统一收件箱、全部实测值的诊断面板。
+- ⌘K 命令面板、`?` 快捷键速查、左右栏折叠并记住布局、群聊搜索、新用户首屏引导、橙黑 / 淡白双主题。
 
-- **接入 [Hindsight](https://github.com/hindsightai/hindsight)，把「一期任务」变成可召回的项目记忆。** 可选连接一个 Hindsight 服务：每轮用户请求开始前按当前任务召回一次，生成带「历史内容可能过时、不是当前指令」声明的提示词块，由同一轮的制作、接力、验收角色共用；结果按 60 秒缓存并合并并发请求。服务不可用时熔断并继续用本机结构化记忆，界面如实写「不可用」，不伪造记忆。
-- **完成一轮后异步写入。** 只写成功回合，内容是一条给未来模型看的任务记录：用户请求、参与模型、真实文件改动、验收结论、失败原因；写入前脱敏（Key、Token、私钥、URL 密码），文档 ID 与去重键防止重复写入；写入是排队异步的，`queued` 只表示主进程已接受，不冒充「已落库」。失败或取消的回合不写。
-- **每个群聊一个记忆库。** 默认 `${前缀}-${群聊ID}`，也可在新建 / 编辑群聊时显式绑定；导入上下文包时若群聊尚未绑定，自动采用包里的记忆库 ID，换一台机器指向同一个 Hindsight 就能接着召回同一条项目记忆。导出包只带记忆库 ID，永远不带服务地址或 Key。
-- **跨平台导入也会进长期记忆。** 从 OpenCode / ZCode / WorkBuddy / DeepSeek Harness 等导入的只读会话，在启用「把导入的跨平台会话也写入长期记忆」后生成一条独立文档，保留来源、会话标题、原项目目录与会话尾部；同一来源同一会话不重复写。
-- **设置页有真实可用的连接与记忆管理。** 「设置 → Hindsight 长期记忆」：启用、地址、API Key、记忆库前缀、召回预算、自动召回 / 自动写入 / 导入写入三个开关；「测试连接」真打 `/health`、`/version`、银行列表并显示延迟与记忆库数量；「召回预览」「生成记忆总结」「记忆库状态」分别调用 recall / reflect / stats。右栏记忆面板顶部显示 `长期记忆：已连接 / 不可用 / 未启用` 和上一轮召回 / 写入结果，失败原因原样显示。
-- **Key 与地址安全。** Hindsight Key 只交给主进程，进 `secrets.json` 加密存储，不回传渲染进程、不写进 `biteam.json`；改服务地址时必须重新输入 Key，旧 Key 不会带到新主机。远程地址强制 HTTPS；`http://` 只接受 localhost / 127.0.0.1 / ::1。系统加密不可用时界面明确提示「明文」。
-- **不捆绑 Hindsight 运行时。** 它是独立服务（本机 Docker / pip 或托管 API），官方 `hindsight-embed` 需要 Node ≥22、uv/uvx 并下载约 1.5 GB 的 Python 环境，不适合塞进 Electron 包。BiTeam 只通过 REST 连接，设置页写明「服务需另行部署」。
-- **回归。** 新增 `build/hindsighttest.js` **48/48**：URL 归一化与 HTTPS 规则、记忆库 ID、脱敏、recall 缓存 / 单飞 / 去重 / 预算、retain 异步与脱敏、404 自动建库重试、reflect / stats、401 分类、三击熔断、队列 / 去重、导入文档、测试连接延迟与不泄露 Key。全量确定性套件 **705/705**（Acceptance 75、Memory 36、Provider 113、Runner 57、Login 37、Hindsight 48、UI 267、API 盲测 72）；UI 新增 Hindsight 设置面板、禁用预览、保存持久化、不可达服务如实失败与群聊记忆库绑定。
+### 隔离工作区与逐行批注
+- 每个群聊独立 Git worktree，并行任务互不覆盖；「应用到原项目」才把改动带回去，「删除临时工作区」连同分支与批注一并清理。
+- 在 diff 的任意一行写批注，下一轮提示词会带上它，并被成功的回合消费。
+- 聊天 ↔ 原生终端一键切换，常驻同一个项目目录，不丢会话。
 
-> 边界（如实说明）：本机没有可用的 Hindsight 服务和 LLM 运行时（无 Docker / Ollama，`127.0.0.1:8888` 无服务，磁盘不足以安装官方嵌入运行时），所以 48 项是本地 mock HTTP 的确定性契约测试，**不是对真实 Hindsight 的端到端验证**；应用不内置该服务。部署方法见 `INSTALL.md`，真实服务联调列在第十节「没有验证的部分」。
+### 跨平台上下文 + 长期记忆
+- **8 个读取器**：OpenCode、ZCode、WorkBuddy、DeepSeek Harness、Kimi Work、Qoder、Codex、Claude Code；豆包工作读取执行快照（部分可读）。读不了的来源会列出来并写明原因。
+- **长会话从尾部读起**、源文件只读、解析异步不卡窗口；同一会话重复导入是替换，不叠加。
+- **跨机器上下文包**（`biteamctx/1`）：消息、改动集、验收结论、待办、记忆（全局 / 群聊分开还原）、Hindsight 记忆库 ID。
+- **结构化记忆**：代码 / 仓库 / 工作 / 偏好 / 流程 / 备注 6 类，BM25 + 中文二元组相关度，按字符预算注入；自动候选待确认才生效。
+- **Hindsight 长期记忆（可选）**：REST 接入，每轮共享一次召回、成功回合异步写入（写入前脱敏）；不内置运行时，也没有连接过真实服务（见下）。
 
-### 2.7.0 修了什么（多模型协同稳定 / 流式 / 并发 / 接力恢复）
+### 自选模型 API
+- **15 个预设**、**3 种协议**：OpenAI 兼容 / Anthropic Messages / Gemini 原生；工具调用与独立验收照常工作。
+- Key 只在主进程使用，经 Electron `safeStorage` 加密存 `secrets.json`（0600），不进 `biteam.json`、不回传界面；系统安全存储不可用时界面明示「明文」。
+- DeepSeek 默认走本机 DeepSeek Harness 的免费路线，不默认消耗 API Key；付费 API 预设另存为一套接入。
 
-- **模型回答改成流式显示。** OpenAI 兼容接口（Kimi、豆包、智谱、DeepSeek 付费 API、OpenRouter、本地 Ollama 等）现在按 `text/event-stream` 逐段读取；界面用 `requestAnimationFrame` 合并重绘，长回答不会每来一个 token 就把整段 Markdown 重新排版一次，输入框和滚动不再卡顿。分片到达的 `tool_calls` 按 `index` 拼回完整调用；网关不支持流式时自动降级为整段 JSON 返回并如实提示；模型失败回退时清空上一模型的半截输出，不把两段回答混在一起。
-- **同一回合的只读工具并行执行。** 连续的 `read_file` / `list_dir` 用 `Promise.all` 真正重叠，读十个文件不再一个一个等；`write_file` / `run_command` 仍严格按模型给的顺序串行，结果顺序和循环守卫的观察顺序保持不变。确定性用例用 120ms 延迟证明两个读确实重叠、写会等前面的读、后面的读会等写。
-- **临时网络故障自动重试一次。** 408 / 425 / 429 / 502 / 503 / 504 和连接重置类错误重试一次；500、401、连接被拒、DNS 失败、超时和用户取消不重试，避免把真正坏掉的网关拖得更久。流式请求只在还没有收到任何字节时重试，不会把已经显示了一半的回答重放一遍。
-- **接力中一棒失败不再终止整条链。** 失败的一棒会把「错误原因 + 已落盘的文件改动」作为明确的失败包交给下一棒；下一棒先核对项目真实状态，再接手完成剩余工作。连续两棒失败才停止，最终交付如实标注「中途失败 N 棒（已恢复）」，不会把失败当作成功。只有全部失败才返回失败。
-- **项目快照从每棒扫两次降为整轮 N+1 次。** 接力与「制作 + 验收」共用一条基线，每棒结束后把自己的快照交回；大项目上的启动和收尾明显更快。Acceptance 用两棒接力断言整轮只扫 3 次目录。
-- **事件按群聊隔离。** 运行事件带 `roomId`；切到另一个群聊时，后台房间的流式片段、错误和进度不会画到当前窗口，切回来仍能看到完整结果。
-- **回归。** Provider 113/113（新增 SSE、分片工具调用、流式降级、429 重试、并行读写顺序、批量内单点失败）、Acceptance 75/75（接力失败恢复、连续两棒失败停止、快照 3 次、事件带 roomId）、UI 259/259（新增真实 Electron 渲染进程里的流式占位、rAF 合并、reset 清空与后台房间隔离）、Runner 57/57、Memory 36/36、Login 37/37、API 盲测 72/72；确定性套件合计 649/649；自检 47 步全部 `ok`（首轮 45 项实测通过、`agent:run` / `agent:streamed` 因 OpenCode 免费额度耗尽如实 SKIP；最终打包件复跑时额度恢复，47/47 全部实测通过）。
+## 界面截图
 
-### 2.6.9 修了什么（长任务工具循环 / 失败提示去重 / 原生菜单）
+| 隔离工作区 · 逐行 diff（橙黑） | 记忆 · 本群聊（淡白） |
+| :---: | :---: |
+| <a href="docs/screenshots/isolation.png"><img src="docs/screenshots/isolation.png" width="430" alt="隔离工作区：右侧面板显示分支 biteam/wt/room_main-demo、真实 diff 与「应用到原项目 / 删除临时工作区 / 刷新改动」按钮" /></a> | <a href="docs/screenshots/memory-light.png"><img src="docs/screenshots/memory-light.png" width="430" alt="淡白主题下的记忆面板：本群聊 3 条记忆，1 条待确认候选、2 条已启用" /></a> |
+| 改动只发生在临时 worktree；diff 来自真实 Git 仓库，满意后一键应用回原项目 | 6 类结构化记忆 + 自动候选待确认；这里同时展示淡白主题 |
 
-- **工具调用不再 16 轮就断。** 旧版每个回合最多 16 次模型请求，DeepSeek 这类会连续读文件、改文件再自检的模型经常在任务做到一半时被硬停，界面只剩一句「工具调用超过 16 轮」。现在上限提高到 40 轮 / 96 次工具调用，一次长任务可以正常收尾；20 轮连续读文件再总结的确定性回归用例（本地 mock 服务端）已跑通，不再中途截断。
-- **真的死循环仍然会停，而且停得更早。** 单纯放大上限会让卡住的模型空转，所以新加了两道重复检测：连续 4 次收到完全相同的工具结果，或连续 8 次调用同一个工具且参数完全相同，立即停止并说明「看起来陷入了循环」。OpenAI、Anthropic、Gemini 三种协议都有同一套保护；测试里故意让模型无限重复同一调用，均在 4 次请求内停止。
-- **一次失败只显示一次。** 截图里的「工具调用超过 16 轮」曾经同时出现在气泡底部、红色临时提示和一条独立错误气泡里，上面还留一个空气泡。现在错误正文只放在该助手消息的气泡内（重启后仍在），底部只显示「未完成」，不再发临时错误事件；没有输出的回合直接隐藏气泡，不再画一个空白框。
-- **失败的交付不再伪装成「待核对」。** 运行失败时生成的交付卡片会标红「未完成」，不再和正常待确认的交付长得一样；文件改动仍然保留，方便判断哪些是失败前已经落盘的。
-- **Windows / Linux 不再露出 Electron 原生菜单。** 之前菜单栏出现 `File Edit View Window`，是因为应用从未设置过菜单，Electron 用了默认菜单。现在 Windows/Linux 直接移除菜单栏；macOS 只保留「BiTeam / 编辑 / 窗口」三个最小菜单，复制、粘贴、隐藏、退出等快捷键仍然可用。自检会在启动时断言这个菜单结构。
-- **DeepSeek 付费预设改回真实模型名。** 「DeepSeek 官方 API」之前误填了免费 Harness 的 `deepseek-flash` / `deepseek-v4-pro`，付费接口并不认识这两个名字。现在恢复为 `deepseek-chat` / `deepseek-reasoner`，并在说明里明确「这是付费 API，需要自己的 Key；不想用自己的 Key 请用上面的免费模型」。
-- **回归。** Provider 98/98、Acceptance 68/68、UI 254/254、Runner 57/57、Memory 36/36、Login 37/37、API 盲测 72/72；自检 46/46（OpenCode 免费额度用尽时 `agent:run` / `agent:streamed` 如实 SKIP，不伪造通过）。
+> 截图由 BiTeam 2.11.0 的 macOS arm64 打包件在真实 Electron 渲染进程中拍下，使用演示用 Git 仓库与演示数据（`shop-web` 项目、3 条演示记忆），**不是真实用户数据，也不是设计稿或示意图**。
 
-### 2.6.8 修了什么（DeepSeek 免费模型预设 / 连接稳定性）
+## 60 秒上手
 
-- **DeepSeek 默认走免费模型，不再要你的 API Key。** 设置里新增「免费模型」一栏，点「启用」即可创建（或复用）一个 DeepSeek Harness 免费助手，并把它设为当前群聊的回答者；输入框下方的模型选择器直接显示 `deepseek-flash`，也可以切到 `deepseek-v4-pro`。这条路线调用本机 DeepSeek Harness 自带的 `dsh`，不需要填写、保存或请求任何 DeepSeek API Key，额度由 Harness 应用自己的登录账号提供。
-- **付费 API 预设保留，但标清代价、不再误导。** 「DeepSeek 官方 API」明确写着需要自己的 Key；模型为 `deepseek-chat` / `deepseek-reasoner`（2.6.9 修正了这里误填的免费模型名）。打开这个预设时，弹窗里会出现「一键启用 DeepSeek 免费模型」，不用退出重找入口。
-- **没装 Harness 时也不留死路。** 免费模型卡片会如实写「未检测到」并给出安装指引；安装弹窗把 DeepSeek Harness 列为「只随桌面应用提供」，说明装好、登录、重新检测后即可免 Key 使用，不会提供装不上的 npm 方案。
-- **模型接入统一走 Electron 网络栈。** 所有 HTTP 模型请求从 Node `fetch` 改为 Electron `net.fetch`，跟随系统代理 / PAC 和系统证书信任；公司网络、代理软件、抓包证书导致的「所有 API 都连不上」不再需要单独配 `NODE_EXTRA_CA_CERTS`。真实本地 HTTP 服务、Bearer Key、模型发现与停止/取消流程均在 Electron 窗口内回归通过。
-- **改地址不会把旧 Key 带到新主机。** 已保存 Key 的接入如果修改了接口地址或协议，保存会被拒绝并说明原因；必须输入新 Key，或勾选「删除已保存的 Key」再保存。主进程在发请求前也会再次核对 Key 与地址的绑定，绝不把旧 Key 发到新地址。
-- **回归。** UI 247/247（含免费卡片、付费预设提示、一键创建、无需 provider、模型切换与持久化）、Provider 92/92、桥接 72/72、Runner 57/57、Acceptance 68/68、Memory 36/36、Login 37/37；自检 46/46。真实 DeepSeek 免费链路：`build/e2e.js --agent=deepseek --model=deepseek-flash` 全链 77/77；另用真实 `dsh` 连续跑 `deepseek-flash` 与 `deepseek-v4-pro` 两轮，均无需 API Key 返回内容。
+**1. 下载**（[全部发布件与 `SHA256SUMS.txt`](https://github.com/yaxwell/BiTeam/releases/tag/v2.11.0)）
 
-### 2.6.7 修了什么（DeepSeek Harness 全链接入）
+| 你的机器 | 下载这个 | 说明 |
+| --- | --- | --- |
+| Apple Silicon Mac | `BiTeam-2.11.0-mac-arm64.dmg` | 拖进「应用程序」。仅 ad-hoc 签名、未公证，首次打开需右键 → 打开 |
+| Intel Mac | `BiTeam-2.11.0-mac-x64.dmg` | 同上；Apple Silicon 也可走 Rosetta |
+| Windows x64 | `BiTeam-2.11.0-win-x64.zip` | 解压后运行 `BiTeam\BiTeam.exe`。**未在真实 Windows 机器上运行过** |
+| 想自己部署 | `BiTeam-2.11.0-github.zip` | 源码 + 测试 + CI / Release 工作流 + 一键部署脚本（`sh scripts/deploy-github.sh --release`） |
+| 一次拿全 | `BiTeam-2.11.0-all-platforms.zip` | 三平台成品 + 文档 + 校验和，约 620 MB |
 
-- **DeepSeek Harness 不再需要单独装命令行。** 检测应用自带的 `dsh`（`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`），走 `--profile headless --json` 的 NDJSON 事件流，解析 `session` / `thinking` / `tool_call` / `tool_result` / `text` / `final` / `status` / `error`。会话用 `--session-id` 续接，第二轮能记得上一轮创建的文件。
-- **模型切换是真的切。** headless 没有 `--model`；`--patch` 是全局参数，必须放在 `--profile` 之前。BiTeam 写一个临时 YAML 覆盖 `agent-default-model` 再启动 headless。`deepseek-flash` 与 `deepseek-v4-pro` 均真实调用通过（2/2，2.0s / 1.6s），对话框下方选定后消息 `meta.model` 与磁盘状态都记录选中的模型，不会静默回退。
-- **修掉一个会伪造成功的只读会话缺陷。** dsh 会把会话创建时的权限模式写进会话记录：验收回合在 `DSH_PERMISSION_MODE=read-only` 下新建的会话，之后恢复用于制作任务仍然是只读。模型尝试写文件被沙箱拒绝，却可能回复「已完成」，而磁盘没有任何变化。现在两层防护：验收回合从不续接也从不保存会话 id；runner 在 `tool_result` 里识别 `read-only mode` / `requires approval, but no approval channel` 的拒绝，自动新建一个可写会话重试一次，并在消息里如实说明「旧会话只读，已新建会话重试」。用那个真实失败的会话 id 复现，修复后成功写入 `RECOVERED`，会话 id 已替换。
-- **旧会话的两种真实错误也自动恢复。** 会话被删除（`session "…" does not exist`）或记录属于另一个项目目录（`was recorded in "<old cwd>", not "<new cwd>"`）时，退出码 1 会被识别为可恢复错误，自动去掉 `--session-id` 新建会话重跑，不再把整个回合判死。
-- **`~/.dsh` 的历史会话可以导入了。** dsh 的会话是**多帧拼接的 zstd**（`session.jsonl.zstd` / `session.v4.jsonl.zstd`），JSON 行可能跨帧边界。读取器只解压首尾帧、按帧拼接后再按行解析，跳过注入上下文、思考与工具调用，只取真正的用户/助手文本；本机读到 208 个会话，只读、不落盘。
-- **回归。** `build/e2e.js --agent=deepseek --model=deepseek-flash` 真实跑通 77/77：检测、单发、续接、接力、制作 + 独立验收、文件差集、持久化；模型矩阵 2/2；其余确定性套件与混合平台 e2e 结果见 `REVIEW.md` 第十八节。
+**2. 打开就能聊。** 应用内置 OpenCode 1.19.6 与免费模型池：不需要装 Node、npm，也不需要填 API Key。免费池会轮换、有地区和额度限制；要稳定，就接本机已登录的 CLI，或在「设置 → 模型接入」接你自己的模型 API。
 
-### 2.6.6 修了什么（死按钮与互斥冲突）
+**3. 四个动作跑通一轮协作：**
 
-- **所有可见按钮逐个回查，不再有点了没反应的。** 交接抽屉在没选中文件时按钮是灰的、选中后才可用；新建模型接入时不再显示无对象的「删除」；助手验收开关下方实时显示「当前：… / 保存后：…」，改完开关就能看到保存后会发生什么；右上角、弹窗、菜单里每个静态按钮和 `data-*` 控件都验到有真实处理函数。清掉了 4 条只暴露、从没用过的 IPC 桥接方法和 1 个没有接收方的事件。
-- **互斥冲突全部关掉。** 对话运行中不能新建/切换/删除群聊、改项目目录、重置会话、改助手或接入；安装中不能发送、不能登录；登录中不能发送、不能安装。主进程和界面两层都拦，界面会直接说明「先停止/等结束」，不再出现两个流程同时改同一份状态。
-- **安装可以取消。** 下载或 npm/pip 安装期间「取消」真的会中止子进程/传输（SIGTERM 后 3 秒升级 SIGKILL），按钮不再是个摆设；安装进行中关闭弹窗会被拒绝并说明原因。
-- **状态保存加了白名单。** `state:save` 只接受主题和经过校验的设置，不再信任渲染进程传来的整份 rooms；即使页面状态过期或被伪造，也覆盖不掉会话、消息和登录态。测试专用注入接口只在 `--uitest` 下注册。
-- **WorkBuddy 只读验收人真的能读了。** 2.6.5 只加了 `--permission-mode plan`，但 headless `-p` 模式下 plan 默认连 Read 也拒绝；旧 e2e 接受「任意已知结论」，把权限失败藏了过去。现在显式用 `--tools Read,Grep,Glob` 收窄工具列表，并把 `Read`、`Grep`、`Glob` 作为三个独立 argv 传给 `--allowedTools`（实测逗号单参数会被当成一个未知工具名，导致全部拒绝）。真机验收回合已读到 `hello.txt` 原文并返回 `pass`，写文件仍然被拒绝；WorkBuddy e2e 相应增加真实读取断言，80/80。
-- **回归覆盖。** UI 测试扩到 208 项，新增守卫用例：运行/安装/登录期间逐项调用破坏性 IPC 和界面按钮，断言全部被拒绝且数据不变；验收 68/68、桥接 59/59 通道对齐。
+1. **新建群聊** → 选项目目录（Git 仓库会自动获得隔离工作区）。
+2. 选模式 **制作 + 验收**（或 单发 / 接力），在输入框用 `@` 选助手。
+3. 说一句需求，回车发送 → 制作改文件 → 验收人独立检查 → 交付卡片列出真实改动。
+4. 右栏 **隔离** 看逐行 diff、写批注继续改；满意后点 **应用到原项目**。
 
-### 2.6.5 修了什么（全模型协同）
+**4. 把上下文接过来。** 右栏 **上下文** → 选一个别的平台里的会话 → 导入；跨机器用 **导出上下文 / 导入文件**。长期记忆是可选的 Hindsight 服务，在「设置 → 长期记忆」里配置，不随包分发。
 
-- **WorkBuddy 空模型不再落到失效项。** 之前会挑到 `custom-local:z-ai/glm-5.3-free` 或 `auto`，前者真实返回 404，后者未登录返回 auth。现在按智能体的已知可用清单选择：`custom-local:deepseek-v4-pro` 优先，其次其他非弃用的 `custom-local:*`，最后才是 `auto`。Codex 的空模型默认也改为曾真实验证过的 `gpt-6-luna` / `gpt-5.6-luna`（本机当前所有 Codex 模型都受上游地区 403 限制，是否可用以你的账号/网络为准）。顺带把 OpenCode 断网回退名单里已失效的 `flint-40b-free` 换成当前真实可用的 `flint-v1.1-free`。
-- **404 / `not available` 不再误判成「空回复」。** WorkBuddy 的 `404 Model … is not available` 现在归类为 `model` 错误，会触发换模型重试，并在消息里保留 CLI 原话；不会再显示成「进程正常退出但没有返回文字」。
-- **回退是有界的，且绝不覆盖用户锁定。** 助手默认模型遇到 `model` / `stall` / `quota` 会换下一个候选；WorkBuddy 额外允许 `auth` / `empty`，最多试 3 个候选；其他 CLI 仍只重试一次。对话框里为这个群聊显式选定的模型仍然一次都不回退，失败就如实失败。`meta.modelFallback` 记录 from / to / 首次错误 / 尝试次数。
-- **WorkBuddy 真正接入 stream-json 会话。** 调用改为 `--output-format stream-json --verbose`，解析 `session_id`、助手文本、工具调用和 token 用量；第二轮用 `--resume` 续接同一会话。接力、追问、跨平台协作不再失忆。旧版纯文本输出仍会被当作回复保留，不会因为不是 JSON 被丢掉。
-- **WorkBuddy 验收人只读。** 制作角色用 `--dangerously-skip-permissions`，验收角色改用 `--permission-mode plan`；实测验收人拒绝写文件，项目里不会多出文件。
-- **ZCode 单对象 JSON 不再被 stall 误杀。** ZCode 只在结束时输出一个 JSON 对象，运行中本来就没有 stdout；单对象适配器跳过「无输出」计时，只保留总体超时。模型列表缓存改为 5 分钟过期、空列表不缓存，登录或换账号后不必重启应用。
-- **新增混合平台真实 e2e。** `build/e2e-mixed.js` 在同一房间里同时使用 ZCode 和 WorkBuddy，真跑单发、追问续接、WorkBuddy 制作 + ZCode 只读验收、ZCode → WorkBuddy 接力、死模型自动回退、房间锁定死模型不静默回退、重启持久化，47/47 通过。
+## 实测与诚实边界
+
+不把没验证的事说成已验证——完整清单见 [十、没有验证的部分](#十没有验证的部分)，这里是总览：
+
+| 维度 | 现状 |
+| --- | --- |
+| 自动化测试 | ✅ GitHub CI 全绿：**1138 项**（[CI run](https://github.com/yaxwell/BiTeam/actions/runs/51914748282)）——Ubuntu 确定性门禁 10 套 587 项 + macOS 干净 runner 全量 13 套 1138 项（含真实 Electron 全链路盲测 125 项、UI 交互烟测 354 项） |
+| 平台 | ✅ macOS arm64 成品实机运行（截图即来自它）；macOS x64 成品成形，内置 OpenCode 经 Rosetta 实跑；⚠️ **Windows x64 只在 Linux 上交叉打包，未在真实 Windows 机器上运行** |
+| 智能体 | ✅ 内置 OpenCode 1.19.6；OpenCode、ZCode、Codex、WorkBuddy、DeepSeek Harness 五个适配器真机联调；其余为预设命令或仅识别 |
+| 模型 API | ✅ 协议层 113 项本地 mock + 全链路盲测 72 项；真实网关跑通 1 条完整链路（59/59），另 3 个端点连通性探测；Anthropic / Gemini 原生协议只有 mock |
+| Hindsight | ⚠️ 本地 mock 契约 50 项 + mock 端到端盲测；**没有连接过真实 Hindsight 服务**，运行时需自行部署 |
+| 签名 / 更新 | ⚠️ macOS 只有 ad-hoc 签名（未公证），Windows 无代码签名；无自动更新 |
+| 密钥 | ✅ 只存系统钥匙串（Electron `safeStorage`）的加密保险箱 `secrets.json`（0600）；不进 `biteam.json`、不回传渲染进程；加密不可用时界面明示「明文」 |
+
+---
+
+## 目录
+
+- [为什么是 BiTeam](#为什么是-biteam) · [亮点](#亮点) · [界面截图](#界面截图) · [60 秒上手](#60-秒上手) · [实测与诚实边界](#实测与诚实边界)
+- [一、装起来](#一装起来)
+- [二、界面](#二界面)
+- [三、跨平台上下文](#三跨平台上下文)
+- [四、直接接入模型 API](#四直接接入模型-api)
+- [五、和参考产品的能力对照](#五和参考产品的能力对照)
+- [六、智能体适配器](#六智能体适配器)
+- [七、数据](#七数据)
+- [八、从源码构建](#八从源码构建)
+- [九、六个真实报错](#九六个真实报错)
+- [十、没有验证的部分](#十没有验证的部分)
+- [十一、许可](#十一许可)
+- [版本更新](#版本更新)
 
 ---
 
@@ -172,7 +178,7 @@ sh scripts/deploy-github.sh --release       # 同时推 v2.11.0 标签，由 Rel
 sh scripts/deploy-github.sh --remote https://github.com/<你>/<仓库名>.git   # 推到已建好的空仓库
 ```
 
-Windows 用 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-github.ps1`，参数相同（`-Release` / `-Remote`）。推送后 CI 自动运行；发布工作流下载固定版本 Electron 与 OpenCode，用与本地完全相同的 `build/package-*.sh` 重建 `mac-arm64` / `mac-x64` / `win-x64` 成品、源码包与合并包并创建 GitHub Release。**这两个工作流没有在 GitHub 上实跑过**（本机没有远程仓库也没有 `gh`），本地只验证了 YAML 可解析、脚本语法、以及 `deploy-github.sh` 对本地裸仓库的完整推送 + 打标签流程；第一次推送后请到 Actions 页确认结果。详见 `GITHUB-DEPLOY.md`。
+Windows 用 `powershell -ExecutionPolicy Bypass -File .\scripts\deploy-github.ps1`，参数相同（`-Release` / `-Remote`）。推送后 CI 自动运行；发布工作流下载固定版本 Electron 与 OpenCode，用与本地完全相同的 `build/package-*.sh` 重建 `mac-arm64` / `mac-x64` / `win-x64` 成品、源码包与合并包并创建 GitHub Release。**这两个工作流已在 GitHub 上实跑验证**：本仓库（`yaxwell/BiTeam`）的 [CI run 51914748282](https://github.com/yaxwell/BiTeam/actions/runs/51914748282) 全绿（1138/1138），[Release run 51914826797](https://github.com/yaxwell/BiTeam/actions/runs/51914826797) 成功构建三平台成品并发布 `v2.11.0`（9 个资产）。第一次在别的仓库推送后仍请到 Actions 页确认结果；详见 `GITHUB-DEPLOY.md`。
 
 ### OpenCode 随包内置
 
@@ -585,6 +591,7 @@ node build/e2e.js                     # 端到端，真跑智能体（默认 ope
 node build/e2e-mixed.js               # ZCode + WorkBuddy 同一房间：单发/续接/制作+只读验收/接力/模型回退/锁定/持久化（47 项）
 node build/modeltest.js               # 模型矩阵：对每个展示模型发一句只读提问，记录真实结果与错误类别
 node build/acceptance.js              # 验收状态机：通过 / 不通过返工一次 / 未验证 / 验收人崩溃 / 取消 / 共享记忆（94 项）
+node build/vendortest.js              # vendor-opencode 参数解析与目标选择、版本校验（17 项，不联网）
 node build/memorytest.js              # 结构化记忆：类型/检索/预算/候选/迁移/持久化（36 项，不联网）
 node build/providertest.js            # 模型接入协议 mock：三种协议、工具回合、密钥隔离（113 项，不联网）
 node build/runner-test.js             # 子进程分类、登录命令、模型名单、自定义模板、额度快速中止（78 项，假 CLI）
@@ -595,7 +602,7 @@ node build/worktreetest.js            # Git worktree 隔离：创建、脏改动
 node build/collabtest.js              # 多智能体协同 × 长期记忆确定性盲测：三种模式、返工、并发、批注、候选、Hindsight（82 项）
 node build/teamblind.js               # 真实 Electron 全链路盲测：mock 模型 + mock Hindsight、并发 worktree、取消、脱敏（125 项）
 node build/selftest.js                # 应用内自检，真跑智能体（47 步；上游无响应时相关项如实 SKIP）
-node build/uitest.js                  # 渲染进程交互烟测（365 项，自带 fixture）
+node build/uitest.js                  # 渲染进程交互烟测（本机 365 项 / 干净 runner 354 项，自带 fixture）
 node build/blind.js                   # 跨平台上下文 + 安全向量盲测（205 项）
 node build/apiblind.js                # 真实 Electron 全链路：点击 → IPC → 密钥 → HTTP → 工具 → 落盘（72 项）
 node build/realtest.js                # 同一条全链路，但模型换成真实端点（默认跳过，见下）
@@ -696,7 +703,7 @@ opencode 的 `message` 表里工具调用也是一条 message，但它的 `part`
 16. OpenCode 免费模型的默认选择是确定性的（`opencode/big-pickle` → `deepseek-v4.1-flash-free` → `flint-v1.1-free`，`pickModel` 有回归测试）。2026-12-14 对照时发现免费池本身会轮换：同一天上午 `opencode models` 返回 12 个模型，下午变成 11 个不同模型；内置快照只保证断网时不为空，联网时以实时枚举为准。2026-12-10 重跑矩阵：13 个候选里 10 个真实通过；`muse-ember-1.1-free`、`tinsel-alpha-free` 报 `This model is not available in your country`，`tidepool-alpha-free` 约 76 秒后报上游 `Model is unavailable`。此前 2.6.3–2.6.4 曾遇到账号级免费额度耗尽，13 个 `*-free` 全部被 `Free usage limit reached … subscribe to OpenCode Go` 拒绝；额度恢复后无需改配置即可继续用。这些都属于账号/地区/上游状态，不是应用缺陷，也无法由应用绕过。应用不代管额度，也不伪造「已连接」。
 17. 一键登录的「完成授权」这一步无法在无头测试里代替你点浏览器：本机用真实 Codex CLI 验证了设备授权地址与一次性代码的捕获，用模拟 CLI 覆盖了成功核对、失败与取消；WorkBuddy 真实 ACP 返回了授权方式，但真正完成登录需要你的账号。ZCode 本机因 `@napi-rs/keyring` 不可用，凭证存储打不开，应用如实显示不支持，不去读或复制它的登录态。
 18. DeepSeek 免费模型依赖本机 DeepSeek Harness 应用及其登录账号：BiTeam 只负责调起 `dsh`，不代管它的免费额度、地区限制或服务端策略；未安装时界面如实显示「未检测到」，不会假装可用。Windows 上查找 `dsh` 的路径分支没有在真实 Windows 机器上验证。
-19. **Hindsight 没有对真实服务做过端到端验证。** 本机没有 Docker / Ollama，`127.0.0.1:8888` 上没有 Hindsight 服务，磁盘也不足以安装官方嵌入运行时（`hindsight-embed` 需要 Node ≥22、uv/uvx，并下载约 1.5 GB 的 Python 环境）。`build/hindsighttest.js` 的 48 项是本地 mock HTTP 的确定性契约测试，覆盖请求形状、认证头、召回/写入/总结/统计、缓存、熔断、脱敏、队列与去重；**真实 Hindsight 的版本兼容、认证模式、数据库延迟和写入结果仍需部署后自己验证**。应用不捆绑该服务。
+19. **Hindsight 没有对真实服务做过端到端验证。** 本机没有 Docker / Ollama，`127.0.0.1:8888` 上没有 Hindsight 服务，磁盘也不足以安装官方嵌入运行时（`hindsight-embed` 需要 Node ≥22、uv/uvx，并下载约 1.5 GB 的 Python 环境）。`build/hindsighttest.js` 的 50 项是本地 mock HTTP 的确定性契约测试，覆盖请求形状、认证头、召回/写入/总结/统计、缓存、熔断、脱敏、队列与去重；**真实 Hindsight 的版本兼容、认证模式、数据库延迟和写入结果仍需部署后自己验证**。应用不捆绑该服务。
 20. Hindsight 的写入是异步的：`queued` 只表示主进程已接受并入队，不代表服务端已经完成抽取与落库；本机只验证了队列语义与请求体，没有验证真实服务端的最终一致性或失败通知。召回质量取决于 Hindsight 端配置的 LLM provider、数据量和抽取策略，BiTeam 不代管它的模型、费用与额度。
 21. 同一个 Hindsight 记忆库里谁能读到什么，由 Hindsight 的部署方式、认证和 bank 权限决定。BiTeam 负责不把服务地址与 Key 写进状态文件或跨机器包，并只在本机接受明文 HTTP；它不能替服务端做租户隔离。
 
@@ -705,3 +712,145 @@ opencode 的 `message` 表里工具调用也是一条 message，但它的 `part`
 ## 十一、许可
 
 MIT，见 `LICENSE`。智能体名称与标志归各自所有者，此处仅用于说明兼容性。
+
+---
+
+## 版本更新
+
+### 2.11.0 新增（多智能体协同 × 长期记忆全链盲测 / 真实缺陷修复）
+
+- **新增 `build/collabtest.js`（82/82）：多智能体协同 × 长期记忆确定性盲测。** 用真实编排器 + 真实文件系统 + 真实记忆模块，覆盖单发 / 接力 / 制作+验收三种模式、@提及顺序、接力包携带宿主实测文件改动、验收 `pass` / `fail` / `unverified` 三态与「只有显式 fail 才返工且恰好一次」、并发房间事件按 `roomId` 隔离、批注只在成功回合标记已发送、失败/取消回合不产生候选也不标记批注、结构化记忆按相关度排序与预算截断、候选去重与上限裁剪（`pruneCandidates` 按对象身份而不是 `id` 裁剪，修掉了原始候选没有 `id` 时把整张表清空的缺陷）、Hindsight 召回/写入/脱敏/熔断/队列。
+- **新增 `build/teamblind.js`（125/125）：真实 Electron + 本地 mock 模型 + 本地 mock Hindsight 全链路盲测。** 从渲染进程点击发送开始，经 preload IPC → 主进程 → 加密保险箱 → 真实 HTTP 模型 → 隔离 worktree 内执行工具 → 验收返工 → 交付卡片 → 记忆候选 → Hindsight 召回/写入 → 落盘 `biteam.json` / `secrets.json` 全链验证：制作+验收先 FAIL 再恰好返工一次后 PASS；改动行批注进入下一轮提示词且只被成功回合消费；硬失败回合（HTTP 500）不重试、不产生候选、不写 Hindsight、批注保持待发送；接力按 @提及顺序执行且第二棒拿到第一棒宿主实测文件；两个群聊同时运行、模型请求在时间上真实重叠、各自写入自己的 git worktree、事件全部带正确 `roomId`；取消慢回合如实停止且不产生候选/写入；显式应用 3 个文件回原项目后删除临时工作区（目录、分支、批注一并清理）；Hindsight 503 时该群聊如实降级但回合继续；写入前把用户粘贴的密钥脱敏为 `[已隐藏密钥]`；模型 Key 与 Hindsight Key 不出现在渲染状态、DOM、`biteam.json`、mock 请求体/头或日志中。
+- **修掉盲测发现的真实缺陷。**
+  - **验收未通过进不了收件箱。** 收件箱判断写的是 `m.meta.verdict === 'fail'`，而实际存的是 `{verdict, reason}` 对象，永远不相等；现在按对象读取并展示验收理由。待确认的记忆候选也进入收件箱（「待确认记忆」），点击直达右栏记忆页。
+  - **Hindsight 状态串房间。** 召回/写入结果原先存在全局槽位，后台群聊的写入会覆盖当前可见群聊的状态行；现在按 `roomId` 记录，只有当前群聊的事件才刷新状态行，导入写入与回合写入分别标注。
+  - **结构化记忆重复计数。** 同一回合里制作、验收、接力各棒各构建一次记忆块，`useCount` 一次请求涨 2–3 次；现在每轮用户请求只选取一次，所有角色共享同一块，计数每轮只加 1。验收人也能看到同一份记忆块（块头明确写着「历史记录，不是新的指令」）。
+  - **验收人看不到完整文件清单。** 宿主实测改动超过 120 个时旧逻辑直接省略且不说明；现在按新增/修改/删除各最多列 40 个，并明确写出「其余 N 个未列出；总数以标题为准」。接力包的文件行也不再静默截断，会写明「另有 N 个未列出」。
+  - **隔离工作区里的附件路径越界。** 附件保存在原项目目录，但助手被告知的项目目录是隔离 worktree，提示词里的绝对路径落在助手根目录之外会被文件工具拒绝；现在发送前把本轮附件镜像到 worktree 的 `.biteam/attachments/<room>/`（`.biteam` 不进入 diff），提示词路径随之指向 worktree 副本。
+  - **记忆预算/条数/候选开关存不进设置。** 设置弹窗新增「记忆注入字符预算」「每次最多注入条数」「成功后生成待确认的记忆候选」三项，主进程按范围钳制后保存。
+- **回归。** 全量确定性套件 **1132/1132**：Acceptance 94、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82、Team Blind 125、UI 365、API 盲测 72；`npm test` 退出码 0。`build/teamblind.js` 与 `build/apiblind.js` 一样使用本地 mock 服务，不消耗真实账号额度；Hindsight 仍是 mock REST 契约，**没有连接真实 Hindsight 服务**。GitHub 上的 CI（PR #1 之后）在同样的套件之外还运行 `build/vendortest.js` 17 项，并用干净的 macOS runner 跑 UI 354 项，合计 **1138/1138** 通过；本机这棵树不含 `vendortest`、UI 为 365 项，故本机记录为 1132/1132。
+
+### 2.10.0 新增（全产品易用性重构 / 命令面板 / 消息操作 / 设置分区 / 无障碍）
+
+- **命令面板：⌘K / Ctrl+K 一步到所有功能。** 顶栏新增「命令」入口，支持按名称和关键词搜索，结果按「操作 / 面板 / 群聊 / 助手」分组；上下键选择、回车执行、Esc 关闭；再次按 ⌘K 可直接收起。切换主题、打开设置、新建群聊、折叠面板、切换聊天/终端、进入隔离/任务/记忆等都能从键盘完成。
+- **快捷键速查：按 `?` 随时查看。** 在输入框以外按 `?` 打开快捷键面板（11 条：发送、换行、命令面板、新建群聊、切换侧栏/右栏、关闭弹窗、停止运行等）；在输入框内输入 `?` 不会误触发。
+- **左右面板可折叠并记住布局。** 顶栏两侧各有折叠按钮，折叠状态写入 `localStorage`（`biteam.layout`），重启后保持；折叠/展开有简短提示。窗口变窄时不再把侧栏写死隐藏，仍可通过顶栏按钮呼出。右栏被折叠时，从收件箱/任务入口跳转会自动展开对应页。
+- **左侧群聊搜索与清晰的空状态。** 搜索框按群聊名、项目目录、群聊 ID 过滤；无结果时显示说明和「清除筛选」按钮，Esc 也能清空；群聊行改为可聚焦的按钮语义（`role=button`、`tabindex`、`aria-current`），并显示项目目录副标题。
+- **新用户首屏引导。** 空群聊不再只有一句冷提示：给出「选项目目录 → 发第一条消息 → 核对交付」三步清单、「选择项目目录」主按钮、可直接填入输入框的示例指令（只填入不误发送），以及打开命令面板 / 快捷键的链接。
+- **新建群聊更顺手。** 对话框预填当前群聊目录，列出最近使用的项目目录（芯片一点即可填入）；名称留空时自动采用目录名，不再强制手填；仍保留手动改名与目录选择。
+- **消息操作随手可用。** 气泡下方新增悬停/聚焦操作条：复制消息、引用（把 `> …` 引用块填回输入框）、编辑（把用户消息放回输入框修改重发）、失败或取消回合的「重新填入」；代码块右上角新增「复制代码」按钮；读到较早消息时出现「跳到底部」浮动按钮，滚动回底部后自动隐藏。
+- **助手角色预设。** 新建助手弹窗提供「主导 / 制作 / 验收 / 成员」四个角色预设，点击即填入对应的职责说明与角色字段，并显示选中状态；仍可自由改写指令。
+- **设置页重构为四个分区。** 「通用 / 模型与接入 / 智能体 / 长期记忆」左侧分区导航，右侧只显示当前分区，底部保存区固定可见，不再需要在一张超长表单里来回滚动；支持 `role=tablist` / `role=tab` / `role=tabpanel` 与 `aria-selected`。
+- **右栏信息更明确。** 交付 / 隔离 / 任务 / 上下文 / 记忆 / 权限标签增加数量角标（待核对交付、待发送批注、待办），交付被接受后角标同步减少；空任务页给出「按 Enter 新建」等可执行提示；记忆面板的入口直接跳到设置中的「长期记忆」分区。
+- **输入区提示更直观。** 输入框下方固定显示当前模式说明（单发 / 接力 / 制作+验收）与两条操作提示，发送前就能知道这一轮会有谁参与、是否返工。
+- **反馈、焦点与无障碍。** 新增全局 toast 提示（最多同时 3 条、自动消失，不遮挡输入框），原有 `#hint` 状态提示保留；全局 `:focus-visible` 焦点环；所有弹窗统一 `role=dialog` / `aria-modal`、焦点圈定、Esc 关闭并把焦点还给触发按钮；主题/面板按钮带 `aria-pressed`；动画尊重 `prefers-reduced-motion`。
+- **回归。** UI 套件从 **296 增至 351/351**（新增 55 项真实 Electron 窗口用例：命令面板打开/筛选/键盘选择/执行、快捷键面板与输入框不误触发、设置四分区分区切换与焦点归还、⌘N 新建群聊与最近目录自动命名、面板折叠持久化与自动展开、群聊筛选与空状态、右栏角标随交付状态同步、消息复制/引用/编辑/错误重试、代码块复制、跳到底部、模式提示、角色预设、新群聊三步引导与示例指令、记忆入口跳转设置、toast 上限与焦点/aria 语义）。全量确定性套件 **890/890**：Acceptance 75、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 48、Worktree 22、UI 351、API 盲测 72；`npm test` 退出码 0。本版没有新增外部平台接入或网络行为，上述改动均为本地界面与交互层。
+
+### 2.9.2 新增（OpenCode 1.19.6 全链对照 / 真实事件与权限修正）
+
+- **按真实 OpenCode 1.19.6 逐环节对照，而不是照旧参数名猜。** 内置二进制在本机实测：`opencode --version` 为 1.19.6，来源标注「应用内置」；`opencode models` 实际返回当前账号的免费模型；`opencode run --format json` 的真实事件逐个抓取后，修正了应用侧解析。
+- **多步工具回合的用量不再只保留最后一步。** 真实事件里 `step_finish.part.tokens` 是 `{total,input,output,reasoning,cache:{write,read}}`，一个回合会有多个 `step_finish`。旧代码每一步覆盖一次，长任务只显示最后一小段用量；现在按 `input/output/reasoning/cache.read` 累加，嵌套的 `cache` 同时兼容旧的平铺字段。真实工具回合验证为 12+6、10+1 两步累加。
+- **验收回合不能写项目，`--agent plan` 本身不够。** 实测只加 `--agent plan` 时 `bash` 仍然可用，`echo … > file` 能写进项目。现在验收回合同时设置 `OPENCODE_PERMISSION`，显式拒绝 `bash` / `edit` / `task` / `webfetch`，保留 `read` / `grep` / `glob`；用内置二进制在真实目录验证：验收回合写文件失败，制作回合（`--auto`）能正常写入。
+- **相对路径写错目录的根因修掉了。** `spawn({cwd})` 只改子进程工作目录，不改继承的 `PWD`；OpenCode 的 bash 工具按 `PWD` 解析相对路径，Finder 启动的应用 `PWD` 是 `/`，于是 `cmd > file` 写到了群聊目录之外。现在启动回合时把 `PWD` 同步为目标目录，真实回合已验证文件落在项目/隔离工作区内，并加了回归。
+- **失效会话自动新建一次，不再整轮判死。** 真实 OpenCode 对不存在的会话返回 `Session not found` 并以 1 退出；现在识别后去掉 `-s` 自动新建会话重试一次，界面如实提示「旧会话已不存在，已自动新建会话重试」，不会无限重试。
+- **未知模型给出可执行的错误，而不是「Unexpected server error」。** `ProviderModelNotFoundError` / `Model not found` 现在归类为模型错误，保留模型名并提示运行 `opencode models` 查看当前可用模型或换一个模型；`error` 事件里的 `data.message` 也会被带出来，不再被通用失败文案盖住。
+- **免费模型名单按最近一次真实枚举更新，并明确它会轮换。** 同一天两次 `opencode models` 分别是 12 个和 11 个不同模型（`beam-free` / `flint-40b-free` 消失，`big-pickle` / `flint-v1.1-free` 等出现）。内置回退名单改为最近一次观测到的 11 个，注释和文档都写明「实时枚举优先，回退名单只是断网兜底」；默认选择顺序同步为 `big-pickle` → `deepseek-v4.1-flash-free` → `flint-v1.1-free`。
+- **上下文路径按 OpenCode 的真实规则推导。** 数据目录是 `$XDG_DATA_HOME/opencode`，未设置时 `~/.local/share/opencode`，**Windows 也一样，不读 `%APPDATA%`**；数据库默认 `opencode.db`，`OPENCODE_DB` 支持绝对路径、相对数据目录的路径和 `:memory:`。用真实数据库验证了会话列表与消息正文读取（标题、目录、用户/助手文本）。
+- **安装链保持 `shell:false`。** npm 安装路径统一经 `winrun.prepare` 启动，不再出现 `shell:true`；Windows 批处理仍走私有 argv JSON 文件，不让用户文本进 `cmd.exe` 命令行。
+- **登录边界不变。** 内置免费模型不需要登录；要用自己的付费服务，界面明确指引在终端运行 `opencode auth login`，BiTeam 不读取、不复制、不经手 OpenCode 的凭证。
+- **版本探测失败不再被缓存成 24 小时的「事实」。** `detect()` 仍然只读缓存、不阻塞界面；自检改为强制对随包 OpenCode 跑一次真实 `--version`。探针超时从 6 秒放宽到 20 秒——x64 成品在 Rosetta 下首次启动实测超过 6 秒，旧上限会返回空版本并缓存；现在空结果只保留 10 分钟就重试，真实版本仍缓存 24 小时。
+- **回归。** Runner 增至 **78/78**，新增 6 项：真实 1.19.6 事件序列（含嵌套 cache 的两步累加）、验收 `--agent plan` + 四项硬拒绝而制作保留 `--auto`、失效会话只重试一次、未知模型分类、`PWD` 与 `cwd` 一致；Domestic 增至 **58/58**，新增 OpenCode 三平台数据目录、`OPENCODE_DB` 三种形式、4 项版本缓存语义（真实版本 24 小时、空结果 10 分钟重试、缺失/畸形条目不新鲜、自检强制实探），并把 `installer.js` 纳入 `shell:true` 扫描。全量确定性套件 **835/835**（Acceptance 75、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 48、Worktree 22、UI 296、API 盲测 72）。成品复验：arm64 与 x64 自检各 47 步、0 失败、2 项因上游额度耗尽如实 SKIP，OpenCode 均显示 `v1.19.6`；两个成品 UI 各 **296/296**。另用内置二进制 + 本地 mock 模型服务跑了真实集成 **8/8**：失效会话恢复、验收写盘被拒、制作写盘成功、两步用量累加、工具事件渲染。
+
+> 边界（如实说明）：免费模型池由 OpenCode 服务端动态轮换，内置名单只是最近一次观测快照，断网时可能已过时，联网时始终以 `opencode models` 为准；OpenCode 凭证未做任何读取或自动化登录；内置 Windows 二进制只验证了文件格式与包结构，没有在真实 Windows 上执行；真实集成使用本地 mock 模型服务，未消耗真实账号额度；复验时免费额度仍处耗尽状态，自检的两个真实模型步骤按外部原因 SKIP，其余 45 步通过，SKIP 不计为通过。
+
+### 2.9.1 新增（国内工具全链复查 / Windows 启动加固）
+
+- **豆包工作、WorkBuddy、ZCode、Kimi、Qoder 的接入逐项复查。** 本机真实跑过 ZCode 0.18.3、WorkBuddy 2.181.0（`custom-local` 模型的 stream-json 回合、`session_id` 续接、token 用量解析）、DeepSeek Harness 0.2.0；读取器对 ZCode 597、WorkBuddy 565、DeepSeek 230、Kimi Work 2、Qoder 1、豆包工作 3 个真实会话/快照做了只读探测。豆包工作的聊天库仍是加密块，只读执行快照，界面标「部分可读」；Kimi 网页版历史在服务端，只覆盖 Kimi Work 本地会话；Cursor 仍没有可解析正文。这些能力边界没有因为「支持更多平台」而被抹平。
+- **Qoder / Kimi / 豆包工作的目录不再写死 macOS。** Qoder 按 Electron 的 `appData` 规则加产品自己的 `dataDirectoryName` 推导：macOS `~/Library/Application Support`、Windows `%APPDATA%`、Linux `$XDG_CONFIG_HOME`；Kimi Work 同时扫 `kimi-desktop` 与 `Kimi` 两个产品目录；豆包工作在 Windows 上同时查 Roaming 与 Local，环境变量缺失时回退到用户目录，重复目录会去重。macOS 路径用本机真实数据验证，Windows/Linux 分支只有确定性单测，没有对应真机。
+- **Windows 的 `.cmd` / `.bat` 启动不再把提示词交给 `cmd.exe` 解析。** npm / pnpm / yarn 常见 shim 会被识别出背后的 Node 脚本，直接以 argv 数组执行；识别不了的批处理才走 PowerShell，真实参数经 0600 私有 JSON 文件传入，PowerShell 脚本本身是常量，不拼接用户文本。所有 spawn 保持 `shell:false`。残留边界也写明：批处理自身仍以文本接收 `%*`，PowerShell 5.1 对非 Node `.cmd` 的引号/换行往返没有在真实 Windows 上跑过。
+- **WorkBuddy 的「已验证」标记补上了真实依据。** 在本机对 `custom-local:*` 模型跑通真实 stream-json 回合后，适配器才标为已验证；厂商静态模型仍需 CLI 自己登录，这是账号状态，不是适配器证据，应用不读取它的凭证库。
+- **回归。** 新增 `build/domestictest.js` **47/47**：Windows shim 直连 Node、PowerShell argv 文件、提示词里的 `&` / `|` / 引号 / `%VAR%` / 换行、`$&` 安装路径、Qoder/Kimi/豆包三平台目录推导、Kimi/豆包/智谱/Z.ai/DashScope/DeepSeek 预设、WorkBuddy/ZCode 真实参数与读取器能力说明；Runner 增到 **60/60**，覆盖「`.cmd` 不能被当成 Node 脚本」。全量确定性套件 **806/806**（Acceptance 75、Memory 36、Provider 113、Runner 60、Login 37、Domestic 47、Hindsight 48、Worktree 22、UI 296、API 盲测 72）。
+
+### 2.9.0 新增（Git worktree 隔离 / 逐行批注 / 聊天↔终端 / 统一收件箱）
+
+- **每个群聊自动一个 Git worktree，多个 Agent 真正并行。** 第一次发送前，主进程会为这个群聊在应用数据目录的 `worktrees/` 下创建一个独立检出，分支名为 `biteam/wt/<群聊>-<时间戳>`。之后这个群聊的所有智能体（制作、接力、验收）都只改这份副本；另一个群聊同时跑，改的是另一份副本，文件不会互相覆盖。已有的隔离工作区会被继续使用，不会因为开关变化被悄悄切回原目录。
+- **原项目目录在应用改动前不会被碰。** 创建、看 diff、删除都只发生在临时工作区；「应用到原项目」是独立动作，先尝试直接 `git apply`，主工作区已经变化时再用 `git apply --3way`，失败会原样说明冲突。删除只允许发生在 BiTeam 管理的隔离目录内，只删除 `biteam/wt/` 分支，绝不会删到用户自己的项目目录或 `main`。
+- **脏改动会带进隔离区，未跟踪文件如实说明。** 创建前若有已跟踪文件的未提交改动，用 `git stash create` 生成一个基线提交带进新 worktree，不会往你的 `git stash` 列表里塞条目；未跟踪文件不会被偷偷复制，数量会在界面里明确提示「没有复制进隔离工作区」。
+- **不能隔离时不会假装隔离。** 非 Git 项目会明确提示无法创建，并按普通目录继续；如果另一个群聊正在同一个项目目录里跑，创建失败会直接拒绝这一轮，而不是让两个 Agent 共用目录互相覆盖；自动隔离在设置里可以关闭，关闭后界面会提前警告「同时运行多个群聊时改动可能互相覆盖」。
+- **逐行批注，直接让 Agent 继续改。** 右栏「隔离」页按文件展示真实 diff，点某一行就能写批注；批注会作为下一轮的硬性待办（「必须逐条处理」）注入提示词，改完要求逐条说明。只有这一轮真的成功结束，批注才会标为「已发送」；失败或取消不会把未处理的批注吞掉。已发送的批注保留为审查记录，重新编辑会自动回到「待发送」。每条最多 2000 字，每个群聊最多 200 条。
+- **聊天窗和原生终端无缝切换，不丢上下文。** 顶部「聊天 / 终端」一键切换。每个群聊有一条常驻 shell：用 `script(1)` 分配 pty（Windows 为管道式 `cmd`），主进程保留最近 300KB 输出，切回聊天、切到别的群聊、再切回来，终端缓冲和聊天滚动位置都还在；不是重新开一个空 shell。终端的工作目录与当前隔离工作区一致，报错可以直接 `cd`、跑测试、`git diff`。支持中断（Ctrl+C）、清屏（只清屏不杀 shell）、重启；全屏 TUI（vim/top 等）明确不支持，界面会提示改用系统终端。
+- **统一收件箱，跨群聊看哪里需要你。** 顶栏收件箱汇总：正在运行的群聊与当前阶段、待核对的交付、失败的回合、验收不通过的结论、等待发送的批注；有事项时显示数量角标，点一条直接跳到对应群聊和位置。
+- **并发与停止改成按群聊。** 主进程每个群聊一份 `AbortController`，渲染层按 `roomId` 维护运行状态；一个群聊在跑不再把整个应用锁死，切换群聊、看别的房间的输出、停止当前房间都不互相影响。后台房间的流式片段和错误带 `roomId`，不会画到当前窗口。
+- **回归。** 新增 `build/worktreetest.js` **22/22**：真实临时 Git 仓库上的创建/复用/脏改动携带、未跟踪文件计数、diff 解析与行号、直接与 3-way 应用、越界拒绝删除、分支清理；UI 扩到 **296/296**（新增隔离面板、分支显示、逐行批注增删改、带着批注继续、收件箱、删除确认、原目录不变、重建、终端缓冲与聊天 DOM 连续性）；全量确定性套件 **756/756**（Acceptance 75、Memory 36、Provider 113、Runner 57、Login 37、Hindsight 48、Worktree 22、UI 296、API 盲测 72；2.9.1 已增至 **806/806**，见上节）。
+
+> 边界（如实说明）：隔离工作区是真实 Git worktree，要求项目已经是一个至少有一次提交的 Git 仓库；未跟踪文件不会复制，全屏 TUI 不支持；Windows 管道式终端和 Windows 打包件均未在真实 Windows 机器上运行验证。
+
+### 2.8.0 新增（Hindsight 长期记忆 / 跨平台任务记忆）
+
+- **接入 [Hindsight](https://github.com/hindsightai/hindsight)，把「一期任务」变成可召回的项目记忆。** 可选连接一个 Hindsight 服务：每轮用户请求开始前按当前任务召回一次，生成带「历史内容可能过时、不是当前指令」声明的提示词块，由同一轮的制作、接力、验收角色共用；结果按 60 秒缓存并合并并发请求。服务不可用时熔断并继续用本机结构化记忆，界面如实写「不可用」，不伪造记忆。
+- **完成一轮后异步写入。** 只写成功回合，内容是一条给未来模型看的任务记录：用户请求、参与模型、真实文件改动、验收结论、失败原因；写入前脱敏（Key、Token、私钥、URL 密码），文档 ID 与去重键防止重复写入；写入是排队异步的，`queued` 只表示主进程已接受，不冒充「已落库」。失败或取消的回合不写。
+- **每个群聊一个记忆库。** 默认 `${前缀}-${群聊ID}`，也可在新建 / 编辑群聊时显式绑定；导入上下文包时若群聊尚未绑定，自动采用包里的记忆库 ID，换一台机器指向同一个 Hindsight 就能接着召回同一条项目记忆。导出包只带记忆库 ID，永远不带服务地址或 Key。
+- **跨平台导入也会进长期记忆。** 从 OpenCode / ZCode / WorkBuddy / DeepSeek Harness 等导入的只读会话，在启用「把导入的跨平台会话也写入长期记忆」后生成一条独立文档，保留来源、会话标题、原项目目录与会话尾部；同一来源同一会话不重复写。
+- **设置页有真实可用的连接与记忆管理。** 「设置 → Hindsight 长期记忆」：启用、地址、API Key、记忆库前缀、召回预算、自动召回 / 自动写入 / 导入写入三个开关；「测试连接」真打 `/health`、`/version`、银行列表并显示延迟与记忆库数量；「召回预览」「生成记忆总结」「记忆库状态」分别调用 recall / reflect / stats。右栏记忆面板顶部显示 `长期记忆：已连接 / 不可用 / 未启用` 和上一轮召回 / 写入结果，失败原因原样显示。
+- **Key 与地址安全。** Hindsight Key 只交给主进程，进 `secrets.json` 加密存储，不回传渲染进程、不写进 `biteam.json`；改服务地址时必须重新输入 Key，旧 Key 不会带到新主机。远程地址强制 HTTPS；`http://` 只接受 localhost / 127.0.0.1 / ::1。系统加密不可用时界面明确提示「明文」。
+- **不捆绑 Hindsight 运行时。** 它是独立服务（本机 Docker / pip 或托管 API），官方 `hindsight-embed` 需要 Node ≥22、uv/uvx 并下载约 1.5 GB 的 Python 环境，不适合塞进 Electron 包。BiTeam 只通过 REST 连接，设置页写明「服务需另行部署」。
+- **回归。** 新增 `build/hindsighttest.js` **48/48**：URL 归一化与 HTTPS 规则、记忆库 ID、脱敏、recall 缓存 / 单飞 / 去重 / 预算、retain 异步与脱敏、404 自动建库重试、reflect / stats、401 分类、三击熔断、队列 / 去重、导入文档、测试连接延迟与不泄露 Key。全量确定性套件 **705/705**（Acceptance 75、Memory 36、Provider 113、Runner 57、Login 37、Hindsight 48、UI 267、API 盲测 72）；UI 新增 Hindsight 设置面板、禁用预览、保存持久化、不可达服务如实失败与群聊记忆库绑定。
+
+> 边界（如实说明）：本机没有可用的 Hindsight 服务和 LLM 运行时（无 Docker / Ollama，`127.0.0.1:8888` 无服务，磁盘不足以安装官方嵌入运行时），所以 48 项是本地 mock HTTP 的确定性契约测试，**不是对真实 Hindsight 的端到端验证**；应用不内置该服务。部署方法见 `INSTALL.md`，真实服务联调列在第十节「没有验证的部分」。
+
+### 2.7.0 修了什么（多模型协同稳定 / 流式 / 并发 / 接力恢复）
+
+- **模型回答改成流式显示。** OpenAI 兼容接口（Kimi、豆包、智谱、DeepSeek 付费 API、OpenRouter、本地 Ollama 等）现在按 `text/event-stream` 逐段读取；界面用 `requestAnimationFrame` 合并重绘，长回答不会每来一个 token 就把整段 Markdown 重新排版一次，输入框和滚动不再卡顿。分片到达的 `tool_calls` 按 `index` 拼回完整调用；网关不支持流式时自动降级为整段 JSON 返回并如实提示；模型失败回退时清空上一模型的半截输出，不把两段回答混在一起。
+- **同一回合的只读工具并行执行。** 连续的 `read_file` / `list_dir` 用 `Promise.all` 真正重叠，读十个文件不再一个一个等；`write_file` / `run_command` 仍严格按模型给的顺序串行，结果顺序和循环守卫的观察顺序保持不变。确定性用例用 120ms 延迟证明两个读确实重叠、写会等前面的读、后面的读会等写。
+- **临时网络故障自动重试一次。** 408 / 425 / 429 / 502 / 503 / 504 和连接重置类错误重试一次；500、401、连接被拒、DNS 失败、超时和用户取消不重试，避免把真正坏掉的网关拖得更久。流式请求只在还没有收到任何字节时重试，不会把已经显示了一半的回答重放一遍。
+- **接力中一棒失败不再终止整条链。** 失败的一棒会把「错误原因 + 已落盘的文件改动」作为明确的失败包交给下一棒；下一棒先核对项目真实状态，再接手完成剩余工作。连续两棒失败才停止，最终交付如实标注「中途失败 N 棒（已恢复）」，不会把失败当作成功。只有全部失败才返回失败。
+- **项目快照从每棒扫两次降为整轮 N+1 次。** 接力与「制作 + 验收」共用一条基线，每棒结束后把自己的快照交回；大项目上的启动和收尾明显更快。Acceptance 用两棒接力断言整轮只扫 3 次目录。
+- **事件按群聊隔离。** 运行事件带 `roomId`；切到另一个群聊时，后台房间的流式片段、错误和进度不会画到当前窗口，切回来仍能看到完整结果。
+- **回归。** Provider 113/113（新增 SSE、分片工具调用、流式降级、429 重试、并行读写顺序、批量内单点失败）、Acceptance 75/75（接力失败恢复、连续两棒失败停止、快照 3 次、事件带 roomId）、UI 259/259（新增真实 Electron 渲染进程里的流式占位、rAF 合并、reset 清空与后台房间隔离）、Runner 57/57、Memory 36/36、Login 37/37、API 盲测 72/72；确定性套件合计 649/649；自检 47 步全部 `ok`（首轮 45 项实测通过、`agent:run` / `agent:streamed` 因 OpenCode 免费额度耗尽如实 SKIP；最终打包件复跑时额度恢复，47/47 全部实测通过）。
+
+### 2.6.9 修了什么（长任务工具循环 / 失败提示去重 / 原生菜单）
+
+- **工具调用不再 16 轮就断。** 旧版每个回合最多 16 次模型请求，DeepSeek 这类会连续读文件、改文件再自检的模型经常在任务做到一半时被硬停，界面只剩一句「工具调用超过 16 轮」。现在上限提高到 40 轮 / 96 次工具调用，一次长任务可以正常收尾；20 轮连续读文件再总结的确定性回归用例（本地 mock 服务端）已跑通，不再中途截断。
+- **真的死循环仍然会停，而且停得更早。** 单纯放大上限会让卡住的模型空转，所以新加了两道重复检测：连续 4 次收到完全相同的工具结果，或连续 8 次调用同一个工具且参数完全相同，立即停止并说明「看起来陷入了循环」。OpenAI、Anthropic、Gemini 三种协议都有同一套保护；测试里故意让模型无限重复同一调用，均在 4 次请求内停止。
+- **一次失败只显示一次。** 截图里的「工具调用超过 16 轮」曾经同时出现在气泡底部、红色临时提示和一条独立错误气泡里，上面还留一个空气泡。现在错误正文只放在该助手消息的气泡内（重启后仍在），底部只显示「未完成」，不再发临时错误事件；没有输出的回合直接隐藏气泡，不再画一个空白框。
+- **失败的交付不再伪装成「待核对」。** 运行失败时生成的交付卡片会标红「未完成」，不再和正常待确认的交付长得一样；文件改动仍然保留，方便判断哪些是失败前已经落盘的。
+- **Windows / Linux 不再露出 Electron 原生菜单。** 之前菜单栏出现 `File Edit View Window`，是因为应用从未设置过菜单，Electron 用了默认菜单。现在 Windows/Linux 直接移除菜单栏；macOS 只保留「BiTeam / 编辑 / 窗口」三个最小菜单，复制、粘贴、隐藏、退出等快捷键仍然可用。自检会在启动时断言这个菜单结构。
+- **DeepSeek 付费预设改回真实模型名。** 「DeepSeek 官方 API」之前误填了免费 Harness 的 `deepseek-flash` / `deepseek-v4-pro`，付费接口并不认识这两个名字。现在恢复为 `deepseek-chat` / `deepseek-reasoner`，并在说明里明确「这是付费 API，需要自己的 Key；不想用自己的 Key 请用上面的免费模型」。
+- **回归。** Provider 98/98、Acceptance 68/68、UI 254/254、Runner 57/57、Memory 36/36、Login 37/37、API 盲测 72/72；自检 46/46（OpenCode 免费额度用尽时 `agent:run` / `agent:streamed` 如实 SKIP，不伪造通过）。
+
+### 2.6.8 修了什么（DeepSeek 免费模型预设 / 连接稳定性）
+
+- **DeepSeek 默认走免费模型，不再要你的 API Key。** 设置里新增「免费模型」一栏，点「启用」即可创建（或复用）一个 DeepSeek Harness 免费助手，并把它设为当前群聊的回答者；输入框下方的模型选择器直接显示 `deepseek-flash`，也可以切到 `deepseek-v4-pro`。这条路线调用本机 DeepSeek Harness 自带的 `dsh`，不需要填写、保存或请求任何 DeepSeek API Key，额度由 Harness 应用自己的登录账号提供。
+- **付费 API 预设保留，但标清代价、不再误导。** 「DeepSeek 官方 API」明确写着需要自己的 Key；模型为 `deepseek-chat` / `deepseek-reasoner`（2.6.9 修正了这里误填的免费模型名）。打开这个预设时，弹窗里会出现「一键启用 DeepSeek 免费模型」，不用退出重找入口。
+- **没装 Harness 时也不留死路。** 免费模型卡片会如实写「未检测到」并给出安装指引；安装弹窗把 DeepSeek Harness 列为「只随桌面应用提供」，说明装好、登录、重新检测后即可免 Key 使用，不会提供装不上的 npm 方案。
+- **模型接入统一走 Electron 网络栈。** 所有 HTTP 模型请求从 Node `fetch` 改为 Electron `net.fetch`，跟随系统代理 / PAC 和系统证书信任；公司网络、代理软件、抓包证书导致的「所有 API 都连不上」不再需要单独配 `NODE_EXTRA_CA_CERTS`。真实本地 HTTP 服务、Bearer Key、模型发现与停止/取消流程均在 Electron 窗口内回归通过。
+- **改地址不会把旧 Key 带到新主机。** 已保存 Key 的接入如果修改了接口地址或协议，保存会被拒绝并说明原因；必须输入新 Key，或勾选「删除已保存的 Key」再保存。主进程在发请求前也会再次核对 Key 与地址的绑定，绝不把旧 Key 发到新地址。
+- **回归。** UI 247/247（含免费卡片、付费预设提示、一键创建、无需 provider、模型切换与持久化）、Provider 92/92、桥接 72/72、Runner 57/57、Acceptance 68/68、Memory 36/36、Login 37/37；自检 46/46。真实 DeepSeek 免费链路：`build/e2e.js --agent=deepseek --model=deepseek-flash` 全链 77/77；另用真实 `dsh` 连续跑 `deepseek-flash` 与 `deepseek-v4-pro` 两轮，均无需 API Key 返回内容。
+
+### 2.6.7 修了什么（DeepSeek Harness 全链接入）
+
+- **DeepSeek Harness 不再需要单独装命令行。** 检测应用自带的 `dsh`（`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`），走 `--profile headless --json` 的 NDJSON 事件流，解析 `session` / `thinking` / `tool_call` / `tool_result` / `text` / `final` / `status` / `error`。会话用 `--session-id` 续接，第二轮能记得上一轮创建的文件。
+- **模型切换是真的切。** headless 没有 `--model`；`--patch` 是全局参数，必须放在 `--profile` 之前。BiTeam 写一个临时 YAML 覆盖 `agent-default-model` 再启动 headless。`deepseek-flash` 与 `deepseek-v4-pro` 均真实调用通过（2/2，2.0s / 1.6s），对话框下方选定后消息 `meta.model` 与磁盘状态都记录选中的模型，不会静默回退。
+- **修掉一个会伪造成功的只读会话缺陷。** dsh 会把会话创建时的权限模式写进会话记录：验收回合在 `DSH_PERMISSION_MODE=read-only` 下新建的会话，之后恢复用于制作任务仍然是只读。模型尝试写文件被沙箱拒绝，却可能回复「已完成」，而磁盘没有任何变化。现在两层防护：验收回合从不续接也从不保存会话 id；runner 在 `tool_result` 里识别 `read-only mode` / `requires approval, but no approval channel` 的拒绝，自动新建一个可写会话重试一次，并在消息里如实说明「旧会话只读，已新建会话重试」。用那个真实失败的会话 id 复现，修复后成功写入 `RECOVERED`，会话 id 已替换。
+- **旧会话的两种真实错误也自动恢复。** 会话被删除（`session "…" does not exist`）或记录属于另一个项目目录（`was recorded in "<old cwd>", not "<new cwd>"`）时，退出码 1 会被识别为可恢复错误，自动去掉 `--session-id` 新建会话重跑，不再把整个回合判死。
+- **`~/.dsh` 的历史会话可以导入了。** dsh 的会话是**多帧拼接的 zstd**（`session.jsonl.zstd` / `session.v4.jsonl.zstd`），JSON 行可能跨帧边界。读取器只解压首尾帧、按帧拼接后再按行解析，跳过注入上下文、思考与工具调用，只取真正的用户/助手文本；本机读到 208 个会话，只读、不落盘。
+- **回归。** `build/e2e.js --agent=deepseek --model=deepseek-flash` 真实跑通 77/77：检测、单发、续接、接力、制作 + 独立验收、文件差集、持久化；模型矩阵 2/2；其余确定性套件与混合平台 e2e 结果见 `REVIEW.md` 第十八节。
+
+### 2.6.6 修了什么（死按钮与互斥冲突）
+
+- **所有可见按钮逐个回查，不再有点了没反应的。** 交接抽屉在没选中文件时按钮是灰的、选中后才可用；新建模型接入时不再显示无对象的「删除」；助手验收开关下方实时显示「当前：… / 保存后：…」，改完开关就能看到保存后会发生什么；右上角、弹窗、菜单里每个静态按钮和 `data-*` 控件都验到有真实处理函数。清掉了 4 条只暴露、从没用过的 IPC 桥接方法和 1 个没有接收方的事件。
+- **互斥冲突全部关掉。** 对话运行中不能新建/切换/删除群聊、改项目目录、重置会话、改助手或接入；安装中不能发送、不能登录；登录中不能发送、不能安装。主进程和界面两层都拦，界面会直接说明「先停止/等结束」，不再出现两个流程同时改同一份状态。
+- **安装可以取消。** 下载或 npm/pip 安装期间「取消」真的会中止子进程/传输（SIGTERM 后 3 秒升级 SIGKILL），按钮不再是个摆设；安装进行中关闭弹窗会被拒绝并说明原因。
+- **状态保存加了白名单。** `state:save` 只接受主题和经过校验的设置，不再信任渲染进程传来的整份 rooms；即使页面状态过期或被伪造，也覆盖不掉会话、消息和登录态。测试专用注入接口只在 `--uitest` 下注册。
+- **WorkBuddy 只读验收人真的能读了。** 2.6.5 只加了 `--permission-mode plan`，但 headless `-p` 模式下 plan 默认连 Read 也拒绝；旧 e2e 接受「任意已知结论」，把权限失败藏了过去。现在显式用 `--tools Read,Grep,Glob` 收窄工具列表，并把 `Read`、`Grep`、`Glob` 作为三个独立 argv 传给 `--allowedTools`（实测逗号单参数会被当成一个未知工具名，导致全部拒绝）。真机验收回合已读到 `hello.txt` 原文并返回 `pass`，写文件仍然被拒绝；WorkBuddy e2e 相应增加真实读取断言，80/80。
+- **回归覆盖。** UI 测试扩到 208 项，新增守卫用例：运行/安装/登录期间逐项调用破坏性 IPC 和界面按钮，断言全部被拒绝且数据不变；验收 68/68、桥接 59/59 通道对齐。
+
+### 2.6.5 修了什么（全模型协同）
+
+- **WorkBuddy 空模型不再落到失效项。** 之前会挑到 `custom-local:z-ai/glm-5.3-free` 或 `auto`，前者真实返回 404，后者未登录返回 auth。现在按智能体的已知可用清单选择：`custom-local:deepseek-v4-pro` 优先，其次其他非弃用的 `custom-local:*`，最后才是 `auto`。Codex 的空模型默认也改为曾真实验证过的 `gpt-6-luna` / `gpt-5.6-luna`（本机当前所有 Codex 模型都受上游地区 403 限制，是否可用以你的账号/网络为准）。顺带把 OpenCode 断网回退名单里已失效的 `flint-40b-free` 换成当前真实可用的 `flint-v1.1-free`。
+- **404 / `not available` 不再误判成「空回复」。** WorkBuddy 的 `404 Model … is not available` 现在归类为 `model` 错误，会触发换模型重试，并在消息里保留 CLI 原话；不会再显示成「进程正常退出但没有返回文字」。
+- **回退是有界的，且绝不覆盖用户锁定。** 助手默认模型遇到 `model` / `stall` / `quota` 会换下一个候选；WorkBuddy 额外允许 `auth` / `empty`，最多试 3 个候选；其他 CLI 仍只重试一次。对话框里为这个群聊显式选定的模型仍然一次都不回退，失败就如实失败。`meta.modelFallback` 记录 from / to / 首次错误 / 尝试次数。
+- **WorkBuddy 真正接入 stream-json 会话。** 调用改为 `--output-format stream-json --verbose`，解析 `session_id`、助手文本、工具调用和 token 用量；第二轮用 `--resume` 续接同一会话。接力、追问、跨平台协作不再失忆。旧版纯文本输出仍会被当作回复保留，不会因为不是 JSON 被丢掉。
+- **WorkBuddy 验收人只读。** 制作角色用 `--dangerously-skip-permissions`，验收角色改用 `--permission-mode plan`；实测验收人拒绝写文件，项目里不会多出文件。
+- **ZCode 单对象 JSON 不再被 stall 误杀。** ZCode 只在结束时输出一个 JSON 对象，运行中本来就没有 stdout；单对象适配器跳过「无输出」计时，只保留总体超时。模型列表缓存改为 5 分钟过期、空列表不缓存，登录或换账号后不必重启应用。
+- **新增混合平台真实 e2e。** `build/e2e-mixed.js` 在同一房间里同时使用 ZCode 和 WorkBuddy，真跑单发、追问续接、WorkBuddy 制作 + ZCode 只读验收、ZCode → WorkBuddy 接力、死模型自动回退、房间锁定死模型不静默回退、重启持久化，47/47 通过。

@@ -24,7 +24,7 @@ for f in LICENSE README.md INSTALL.md PROJECT-INTRO.md MODEL-MATRIX.md REVIEW.md
     exit 1
   fi
 done
-for d in electron renderer build scripts .github; do
+for d in electron renderer build scripts .github docs; do
   if [ ! -d "$ROOT/$d" ]; then
     echo "error: missing directory $d" >&2
     exit 1
@@ -41,13 +41,14 @@ done
 cp -R "$ROOT/electron" "$STAGE/electron"
 cp -R "$ROOT/renderer" "$STAGE/renderer"
 cp -R "$ROOT/build" "$STAGE/build"
+cp -R "$ROOT/docs" "$STAGE/docs"
 find "$STAGE" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 find "$STAGE" -name '.DS_Store' -delete 2>/dev/null || true
 find "$STAGE" -name '*.pyc' -delete 2>/dev/null || true
 
 chmod 755 "$STAGE/build/"*.sh "$STAGE/build/install-mac.command" 2>/dev/null || true
 
-ENTRIES="LICENSE README.md INSTALL.md PROJECT-INTRO.md MODEL-MATRIX.md REVIEW.md package.json electron renderer build"
+ENTRIES="LICENSE README.md INSTALL.md PROJECT-INTRO.md MODEL-MATRIX.md REVIEW.md package.json electron renderer build docs"
 rm -f "$SRC_ZIP"
 ( cd "$STAGE" && zip -qry "$SRC_ZIP" $ENTRIES )
 echo "    $SRC_ZIP ($(du -h "$SRC_ZIP" | cut -f1))"

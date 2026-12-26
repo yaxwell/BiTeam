@@ -60,6 +60,9 @@ cp -R "$DIST/win-x64/$NAME/." "$STAGE/Windows-x64/"
 for f in INSTALL.md README.md PROJECT-INTRO.md MODEL-MATRIX.md REVIEW.md LICENSE; do
   cp "$ROOT/$f" "$STAGE/$f"
 done
+if [ -d "$ROOT/docs" ]; then
+  cp -R "$ROOT/docs" "$STAGE/docs"
+fi
 
 sha() {
   node -e "const c=require('crypto'),f=require('fs');process.stdout.write(c.createHash('sha256').update(f.readFileSync(process.argv[1])).digest('hex'))" "$1"

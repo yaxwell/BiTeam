@@ -42,8 +42,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\deploy-github.ps1 -Remote htt
 
 | Job | 运行环境 | 内容 |
 | --- | --- | --- |
-| `deterministic` | `ubuntu-latest` + Node 24 | 语法检查 + 9 套纯 Node 确定性套件：Acceptance 94、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82 |
-| `electron-macos` | `macos-latest` + Node 24 | 下载 `package.json` 固定版本的 Electron 45.2.3 与 npm 上的 OpenCode 1.19.6，跑完整 `npm test`（12 套、1132 项，含 Team Blind 125、UI 365、API 盲测 72） |
+| `deterministic` | `ubuntu-latest` + Node 24 | 语法检查 + 10 套纯 Node 确定性套件：Acceptance 94、Vendor 17、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82（合计 587 项，全部离线） |
+| `electron-macos` | `macos-latest` + Node 24 | 下载 `package.json` 固定版本的 Electron 45.2.3 与 npm 上的 OpenCode 1.19.6，跑完整 `npm test`（13 套、1138 项，含 Vendor 17、Team Blind 125、UI 354、API 盲测 72） |
 
 Electron 与 OpenCode 运行时**不提交进仓库**（`.gitignore` 已排除 `vendor/` 和 `dist/`），由工作流在公开来源下载：Electron 来自 GitHub Releases，OpenCode 来自公开 npm registry（`opencode-darwin-arm64` 等）。全部测试用的都是本地 mock 模型 / 本地 mock Hindsight / 本地回环端口，不需要真实账号或 API Key。
 
@@ -53,7 +53,7 @@ Electron 与 OpenCode 运行时**不提交进仓库**（`.gitignore` 已排除 `
 
 | Job | 运行环境 | 产物 |
 | --- | --- | --- |
-| `gate` | `ubuntu-latest` | 9 套纯 Node 确定性套件作为发布门禁 |
+| `gate` | `ubuntu-latest` | 10 套纯 Node 确定性套件作为发布门禁 |
 | `build-macos` | `macos-latest` | `BiTeam-2.11.0-mac-arm64.zip/.dmg`、`BiTeam-2.11.0-mac-x64.zip/.dmg`（与本地相同的 `build/package-mac.sh`） |
 | `build-windows` | `ubuntu-latest` | `BiTeam-2.11.0-win-x64.zip`（与本地相同的 `build/package-win.sh`，交叉打包） |
 | `publish` | `ubuntu-latest` | 汇总三平台包，运行 `build/package-github.sh` 与 `build/package-all.sh`，生成 `BiTeam-2.11.0-all-platforms.zip`、`BiTeam-2.11.0-src.zip`、`BiTeam-2.11.0-github.zip`、`SHA256SUMS.txt`，并用 `gh release create/upload` 发布到 GitHub Releases |
@@ -80,7 +80,7 @@ sh build/package-all.sh
 
 ## 四、如实说明的边界
 
-- **这两个工作流在本地没有在 GitHub 上实际跑过**（本地环境没有远程仓库，也没有 `gh`）。本地验证过的是：YAML 可被解析、其中的每条命令都在本机 macOS 上单独跑通过（`node --check`、`sh -n`、全部 12 套测试、打包脚本、部署脚本对本地裸仓库的推送）。第一次推送后请在 Actions 页确认结果。
+- **这两个工作流已在 GitHub 上实跑验证**：本仓库（`yaxwell/BiTeam`）的 [CI run 51914748282](https://github.com/yaxwell/BiTeam/actions/runs/51914748282) 全绿（13 套、1138/1138），[Release run 51914826797](https://github.com/yaxwell/BiTeam/actions/runs/51914826797) 的 Deterministic gate、Build macOS arm64 + x64、Build Windows x64 (portable)、Publish GitHub Release 四个 Job 均成功，产出并发布了 `v2.11.0` 的 9 个资产。在别的仓库第一次推送后仍请在 Actions 页确认结果；本地也验证过 YAML 可被解析、其中的每条命令都在本机 macOS 上单独跑通过（`node --check`、`sh -n`、全部测试、打包脚本、部署脚本对本地裸仓库的推送）。
 - CI 只在 Linux 跑纯 Node 套件、在 macOS 跑完整套件；**Windows 未在真实 Windows 主机上运行测试**，Windows 成品与本地一样是在 Linux/macOS 上交叉打包，只能核对结构、内置运行时与逐字节 payload。
 - Hindsight 仍是本地 mock HTTP 契约与 mock 端到端盲测，没有连接真实 Hindsight 服务；所有外部模型也是 mock。
 - 仓库内不包含任何 API Key、令牌、`.credentials.yaml`、`models.json` 或 `auth.json` 内容。
