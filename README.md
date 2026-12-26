@@ -728,7 +728,7 @@ MIT，见 `LICENSE`。智能体名称与标志归各自所有者，此处仅用�
   - **验收人看不到完整文件清单。** 宿主实测改动超过 120 个时旧逻辑直接省略且不说明；现在按新增/修改/删除各最多列 40 个，并明确写出「其余 N 个未列出；总数以标题为准」。接力包的文件行也不再静默截断，会写明「另有 N 个未列出」。
   - **隔离工作区里的附件路径越界。** 附件保存在原项目目录，但助手被告知的项目目录是隔离 worktree，提示词里的绝对路径落在助手根目录之外会被文件工具拒绝；现在发送前把本轮附件镜像到 worktree 的 `.biteam/attachments/<room>/`（`.biteam` 不进入 diff），提示词路径随之指向 worktree 副本。
   - **记忆预算/条数/候选开关存不进设置。** 设置弹窗新增「记忆注入字符预算」「每次最多注入条数」「成功后生成待确认的记忆候选」三项，主进程按范围钳制后保存。
-- **回归。** 全量确定性套件 **1132/1132**：Acceptance 94、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82、Team Blind 125、UI 365、API 盲测 72；`npm test` 退出码 0。`build/teamblind.js` 与 `build/apiblind.js` 一样使用本地 mock 服务，不消耗真实账号额度；Hindsight 仍是 mock REST 契约，**没有连接真实 Hindsight 服务**。GitHub 上的 CI（PR #1 之后）在同样的套件之外还运行 `build/vendortest.js` 17 项，并用干净的 macOS runner 跑 UI 354 项，合计 **1138/1138** 通过；本机这棵树不含 `vendortest`、UI 为 365 项，故本机记录为 1132/1132。
+- **回归。** 全量确定性套件 **1132/1132**：Acceptance 94、Memory 36、Provider 113、Runner 78、Login 37、Domestic 58、Hindsight 50、Worktree 22、Collab 82、Team Blind 125、UI 365、API 盲测 72；`npm test` 退出码 0。`build/teamblind.js` 与 `build/apiblind.js` 一样使用本地 mock 服务，不消耗真实账号额度；Hindsight 仍是 mock REST 契约，**没有连接真实 Hindsight 服务**。GitHub 上的 CI（PR #1 之后）在同样的套件之外还运行 `build/vendortest.js` 17 项，并用干净的 macOS runner 跑 UI 354 项，合计 **1138/1138** 通过；合入 PR #1 后本机全量 `npm test` 为 **1149/1149**（UI 365 项 + Vendor 17 项），零失败。
 
 ### 2.10.0 新增（全产品易用性重构 / 命令面板 / 消息操作 / 设置分区 / 无障碍）
 
