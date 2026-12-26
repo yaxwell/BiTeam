@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # 发布门禁：Linux 上的纯 Node 确定性套件。
+  gate:
+    name: Deterministic gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax check
+        run: |
+          for f in electron/*.js renderer/*.js build/*.js; do node --check "$f"; done
+          sh -n build/*.sh scripts/*.sh
+      - name: Deterministic suites
+        run: |
+          node build/acceptance.js
+          node build/memorytest.js
+          node build/providertest.js
+          node build/runner-test.js
+          node build/login-test.js
+          node build/domestictest.js
+          node build/hindsighttest.js
+          node build/worktreetest.js
+          node build/collabtest.js
+
+  # macOS 成品：与本地 build/package-mac.sh 完全相同的脚本，额外下载固定 Electron
+  # 与三个平台 OpenCode 二进制（全部来自公开来源，不需要任何 API Key）。
+  build-macos:
+    name: Build macOS arm64 + x64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch pinned Electron runtimes
+        run: |
+          EV=$(node -p "require('./package.json').electronVersion")
+          for ARCH in arm64 x64; do
+            mkdir -p "vendor/electron-darwin-$ARCH"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/electron-$ARCH.zip" \
+              "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-darwin-$ARCH.zip"
+            unzip -q -o "$RUNNER_TEMP/electron-$ARCH.zip" -d "vendor/electron-darwin-$ARCH"
+            echo "electron-v$EV-darwin-$ARCH.zip" > "vendor/electron-darwin-$ARCH/.ready"
+          done
+      - name: Fetch OpenCode runtimes (npm registry)
+        run: node build/vendor-opencode.js --all --version 1.19.6
+      - name: Package macOS arm64 + x64
+        run: |
+          sh build/package-mac.sh arm64
+          sh build/package-mac.sh x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: |
+            dist/BiTeam-*-mac-*.zip
+            dist/BiTeam-*-mac-*.dmg
+          if-no-files-found: error
+
+  # Windows 成品：与本地一样在 Linux 上交叉打包（官方 Electron win32-x64 + 内置 OpenCode）。
+  build-windows:
+    name: Build Windows x64 (portable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch pinned Electron runtime
+        run: |
+          EV=$(node -p "require('./package.json').electronVersion")
+          mkdir -p vendor/electron-win32-x64
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/electron-win.zip" \
+            "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-win32-x64.zip"
+          unzip -q -o "$RUNNER_TEMP/electron-win.zip" -d vendor/electron-win32-x64
+          echo "electron-v$EV-win32-x64.zip" > vendor/electron-win32-x64/.ready
+      - name: Fetch OpenCode runtimes (npm registry)
+        run: node build/vendor-opencode.js --all --version 1.19.6
+      - name: Package Windows x64
+        run: sh build/package-win.sh x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/BiTeam-*-win-x64.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [gate, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Build source + GitHub archives
+        run: sh build/package-github.sh
+      - name: Assemble all-platforms archive + checksums
+        run: sh build/package-all.sh
+      - name: Write SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum BiTeam-*.zip BiTeam-*.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          TAG="$REF_TAG"
+          if [ -z "$TAG" ]; then TAG="v$(node -p "require('./package.json').version")"; fi
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "BiTeam ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/*.zip dist/*.dmg dist/SHA256SUMS.txt --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: |
+            dist/BiTeam-*
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

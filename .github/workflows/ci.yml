@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 纯 Node 确定性套件：不需要 Electron 运行时，也不连真实外部服务。
+  deterministic:
+    name: Deterministic suites (Linux, Node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax check
+        run: |
+          for f in electron/*.js renderer/*.js build/*.js; do node --check "$f"; done
+          sh -n build/*.sh scripts/*.sh
+          node -e "const p=require('./package.json'); if (!/^\d+\.\d+\.\d+$/.test(p.version)) process.exit(1); console.log('BiTeam', p.version, 'electron', p.electronVersion)"
+      - name: Deterministic suites (no Electron runtime)
+        run: |
+          node build/acceptance.js
+          node build/memorytest.js
+          node build/providertest.js
+          node build/runner-test.js
+          node build/login-test.js
+          node build/domestictest.js
+          node build/hindsighttest.js
+          node build/worktreetest.js
+          node build/collabtest.js
+
+  # 真实 Electron 全链：下载与 package.json 固定版本一致的 Electron 运行时，
+  # 以及随包内置的 OpenCode 二进制（公开 npm registry），然后跑完整 npm test（1132 项）。
+  electron-macos:
+    name: Full suite on macOS (Electron + mocked model/Hindsight)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch pinned Electron runtime
+        run: |
+          EV=$(node -p "require('./package.json').electronVersion")
+          KEY=$(node -p "process.platform + '-' + process.arch")
+          echo "Electron v$EV ($KEY)"
+          mkdir -p "vendor/electron-$KEY"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/electron.zip" \
+            "https://github.com/electron/electron/releases/download/v$EV/electron-v$EV-$KEY.zip"
+          unzip -q -o "$RUNNER_TEMP/electron.zip" -d "vendor/electron-$KEY"
+          echo "electron-v$EV-$KEY.zip" > "vendor/electron-$KEY/.ready"
+      - name: Fetch bundled OpenCode runtime (npm registry)
+        run: |
+          node build/vendor-opencode.js --version 1.19.6
+          test -x "vendor/opencode/$(node -p "process.platform + '-' + process.arch")/opencode"
+      - name: Full deterministic suite
+        run: npm test
