@@ -25,6 +25,7 @@ jobs:
       - name: Deterministic suites
         run: |
           node build/acceptance.js
+          node build/vendortest.js
           node build/memorytest.js
           node build/providertest.js
           node build/runner-test.js
@@ -108,6 +109,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Restore platform trees for the all-platforms archive
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p dist/mac-arm64 dist/mac-x64 dist/win-x64
+          unzip -q -o "dist/BiTeam-$VERSION-mac-arm64.zip" -d dist/mac-arm64
+          unzip -q -o "dist/BiTeam-$VERSION-mac-x64.zip" -d dist/mac-x64
+          unzip -q -o "dist/BiTeam-$VERSION-win-x64.zip" -d dist/win-x64
       - name: Build source + GitHub archives
         run: sh build/package-github.sh
       - name: Assemble all-platforms archive + checksums

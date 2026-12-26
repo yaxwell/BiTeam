@@ -31,6 +31,7 @@ jobs:
       - name: Deterministic suites (no Electron runtime)
         run: |
           node build/acceptance.js
+          node build/vendortest.js
           node build/memorytest.js
           node build/providertest.js
           node build/runner-test.js
