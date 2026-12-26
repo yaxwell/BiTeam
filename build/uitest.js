@@ -38,6 +38,32 @@ const argDir = (process.argv.find((a) => a.startsWith('--user-data-dir=')) || ''
 const argBin = (process.argv.find((a) => a.startsWith('--bin=')) || '').split('=')[1];
 const userData = argDir || fs.mkdtempSync(path.join(os.tmpdir(), 'biteam-uitest-'));
 
+// Context discovery and agent detection read the real home directory. CI
+// runners have no local agent history and no ZCode.app, so the context list
+// would be empty (0 rows) and ZCode would report "missing" instead of the
+// verified "blocked" login state. Point the child at a throwaway HOME seeded
+// with deterministic fixtures — never touch the real one.
+const fixtureHome = fs.mkdtempSync(path.join(os.tmpdir(), 'biteam-uitest-home-'));
+function seedFixtureHome(home) {
+  const sessionsDir = path.join(home, '.codex', 'sessions', '2026', '12', '26');
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  const lines = [
+    { timestamp: '2026-12-26T00:00:00.000Z', type: 'session_meta', payload: { cwd: '/tmp/uitest-project' } },
+    { timestamp: '2026-12-26T00:00:01.000Z', type: 'response_item',
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '梳理首页的筛选条件' }] } },
+    { timestamp: '2026-12-26T00:00:02.000Z', type: 'response_item',
+      payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '先看现有的筛选字段和状态管理。' }] } },
+  ];
+  fs.writeFileSync(path.join(sessionsDir, 'rollout-uitest.jsonl'),
+    lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf8');
+  // detect() only checks that the CLI file exists, so a stub is enough to
+  // make loginInfo('zcode') report the verified "blocked" capability.
+  const zcodeDir = path.join(home, 'Applications', 'ZCode.app', 'Contents', 'Resources', 'glm');
+  fs.mkdirSync(zcodeDir, { recursive: true });
+  fs.writeFileSync(path.join(zcodeDir, 'zcode.cjs'), '// uitest fixture\n', 'utf8');
+}
+seedFixtureHome(fixtureHome);
+
 /**
  * Git in the throwaway fixture. The UI suite must run the same worktree code
  * a real turn runs, so the project is a real repository with one commit. All
@@ -2671,7 +2697,8 @@ console.log('==============================================================\n');
 console.log('runtime : ' + bin);
 console.log('userData: ' + userData + '\n');
 
-const env = Object.assign({}, process.env);
+const env = Object.assign({}, process.env, { HOME: fixtureHome });
+if (process.platform === 'win32') env.USERPROFILE = fixtureHome;
 delete env.ELECTRON_RUN_AS_NODE;
 
 const res = spawnSync(bin, [
@@ -2691,9 +2718,17 @@ const stdout = (res.stdout || '') + (res.stderr || '');
 const consoleErrors = stdout.split('\n').filter((l) => l.startsWith('RENDERER_CONSOLE['));
 const line = stdout.split('\n').find((l) => l.startsWith('UITEST_JSON '));
 
+function cleanup() {
+  try { fs.unlinkSync(tmpScript); } catch (_) {}
+  try { fs.rmSync(fixtureHome, { recursive: true, force: true }); } catch (_) {}
+  if (!argDir) {
+    try { fs.rmSync(userData, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
 if (!line) {
   console.error('no UITEST_JSON in output:\n' + stdout.slice(-3000));
-  try { fs.unlinkSync(tmpScript); } catch (_) {}
+  cleanup();
   process.exit(1);
 }
 
@@ -2717,10 +2752,7 @@ console.log(' UI RESULT: ' + passed + '/' + total + ' passed' +
   (consoleErrors.length ? '  (' + consoleErrors.length + ' console errors)' : ''));
 console.log('==============================================================');
 
-try { fs.unlinkSync(tmpScript); } catch (_) {}
-if (!argDir) {
-  try { fs.rmSync(userData, { recursive: true, force: true }); } catch (_) {}
-}
+cleanup();
 
 const ok = result.ok && consoleErrors.length === 0;
 process.exit(ok ? 0 : 1);
